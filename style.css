@@ -1,0 +1,19 @@
+/*
+Theme Name: TelAd (تل‌اد)
+Theme URI: https://telad.ir
+Author: TelAd Team
+Author URI: https://telad.ir
+Description: قالب رسمی و اختصاصی وردپرس تل‌اد (TelAd) — پنل خودکار تبلیغات رسمی تلگرام با پرداخت ریالی، حالت دستی و هوشمند AI، کیف‌پول تومانی، داشبورد مدیریت پیشرفته با پشتیبانی از مدل‌های سفارشی هوش مصنوعی، و سازگاری کامل با المنتور (Elementor).
+Version: 1.0.0
+Requires at least: 6.0
+Tested up to: 6.7
+Requires PHP: 7.4
+License: GNU General Public License v2 or later
+License URI: https://www.gnu.org/licenses/gpl-2.0.html
+Text Domain: telad
+Domain Path: /languages
+Tags: rtl-language-support, elementor, custom-logo, full-width-template, dashboard, saas
+*/
+
+/* Base Elementor-safe resets live in assets/css/telad-base.css.
+   User Dashboard styles are strictly scoped under .telad-app in assets/css/telad-dashboard.css. */

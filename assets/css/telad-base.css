@@ -1,0 +1,172 @@
+/* TelAd Base Styles — Strictly Elementor-Safe */
+
+:root {
+    --telad-primary: #229ed9;
+    --telad-primary-hover: #1a86ba;
+    --telad-text: #0f172a;
+    --telad-muted: #64748b;
+    --telad-border: #e2e8f0;
+    --telad-bg: #f8fafc;
+}
+
+body {
+    margin: 0;
+    font-family: 'Vazirmatn', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Tahoma, sans-serif;
+    color: var(--telad-text);
+    background-color: var(--telad-bg);
+    line-height: 1.7;
+    -webkit-font-smoothing: antialiased;
+}
+
+body.telad-dashboard-body {
+    background-color: #f8fafc;
+    overflow-x: hidden;
+}
+
+.telad-container {
+    width: 100%;
+    max-width: 1200px;
+    margin: 0 auto;
+    padding: 0 20px;
+    box-sizing: border-box;
+}
+
+/* Fallback Header (overridden automatically if user builds Header in Elementor Pro) */
+.telad-site-header {
+    background: rgba(255, 255, 255, 0.96);
+    border-bottom: 1px solid var(--telad-border);
+    position: sticky;
+    top: 0;
+    z-index: 50;
+    backdrop-filter: blur(8px);
+}
+
+.telad-header-inner {
+    height: 70px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+}
+
+.telad-brand-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    text-decoration: none;
+    color: var(--telad-text);
+}
+
+.telad-brand-img {
+    border-radius: 10px;
+    object-fit: contain;
+}
+
+.telad-brand-name {
+    font-size: 19px;
+    font-weight: 800;
+}
+
+.telad-nav-list {
+    list-style: none;
+    display: flex;
+    align-items: center;
+    gap: 24px;
+    margin: 0;
+    padding: 0;
+}
+
+.telad-nav-list a {
+    text-decoration: none;
+    color: #334155;
+    font-size: 14px;
+    font-weight: 500;
+}
+
+.telad-nav-list a:hover {
+    color: var(--telad-primary);
+}
+
+.telad-btn-primary {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--telad-primary);
+    color: #ffffff;
+    text-decoration: none;
+    font-size: 14px;
+    font-weight: 600;
+    padding: 9px 18px;
+    border-radius: 10px;
+    transition: background 0.15s ease;
+}
+
+.telad-btn-primary:hover {
+    background: var(--telad-primary-hover);
+    color: #ffffff;
+}
+
+.telad-btn-outline {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: #ffffff;
+    color: #334155;
+    border: 1px solid var(--telad-border);
+    text-decoration: none;
+    font-size: 14px;
+    font-weight: 600;
+    padding: 9px 18px;
+    border-radius: 10px;
+}
+
+.telad-site-main {
+    padding: 36px 0 64px;
+    min-height: 60vh;
+}
+
+.telad-elementor-main,
+.telad-elementor-fullwidth {
+    width: 100%;
+    padding: 0;
+    margin: 0;
+}
+
+.telad-article-card,
+.telad-empty-box {
+    background: #ffffff;
+    border: 1px solid var(--telad-border);
+    border-radius: 16px;
+    padding: 28px;
+    margin-bottom: 20px;
+}
+
+.telad-empty-box {
+    text-align: center;
+    max-width: 560px;
+    margin: 40px auto;
+}
+
+.telad-site-footer {
+    background: #ffffff;
+    border-top: 1px solid var(--telad-border);
+    padding: 20px 0;
+}
+
+.telad-footer-inner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 12px;
+    font-size: 13px;
+    color: var(--telad-muted);
+}
+
+.telad-footer-brand {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--telad-text);
+    font-weight: 600;
+}

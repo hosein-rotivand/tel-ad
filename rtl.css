@@ -1,0 +1,14 @@
+/*
+Theme Name: TelAd (تل‌اد)
+Description: Persian RTL stylesheet for TelAd WordPress Theme.
+*/
+
+html {
+    direction: rtl;
+}
+
+body {
+    direction: rtl;
+    unicode-bidi: embed;
+    font-family: 'Vazirmatn', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Tahoma, sans-serif;
+}
