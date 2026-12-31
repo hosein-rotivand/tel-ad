@@ -200,4 +200,81 @@
             }
         });
     }
+
+    // Generate random strong secret token for n8n bridge
+    const genSecretBtn = document.getElementById('telad-gen-secret-btn');
+    const secretInput = document.getElementById('telad-n8n-secret-input');
+    if (genSecretBtn && secretInput) {
+        genSecretBtn.addEventListener('click', function () {
+            const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
+            const arr = new Uint8Array(32);
+            if (window.crypto && window.crypto.getRandomValues) {
+                window.crypto.getRandomValues(arr);
+            } else {
+                for (let i = 0; i < arr.length; i++) arr[i] = Math.floor(Math.random() * 256);
+            }
+            let out = 'telad_sec_';
+            for (let i = 0; i < arr.length; i++) out += chars[arr[i] % chars.length];
+            secretInput.value = out;
+            secretInput.focus();
+            secretInput.select();
+        });
+    }
+
+    // Copy-to-clipboard buttons for n8n callback URLs
+    document.querySelectorAll('.telad-copy-btn').forEach(function (btn) {
+        btn.addEventListener('click', async function () {
+            const val = btn.getAttribute('data-copy') || '';
+            if (!val) return;
+            try {
+                await navigator.clipboard.writeText(val);
+                const prev = btn.textContent;
+                btn.textContent = 'کپی شد!';
+                setTimeout(() => { btn.textContent = prev; }, 1600);
+            } catch (e) {
+                window.prompt('آدرس را کپی کنید:', val);
+            }
+        });
+    });
+
+    // Live n8n Webhook Bridge test button
+    const testN8nBtn = document.getElementById('telad-test-n8n-btn');
+    const n8nUrlInput = document.getElementById('telad-n8n-url-input');
+    const n8nResultEl = document.getElementById('telad-n8n-test-result');
+    if (testN8nBtn && n8nUrlInput && n8nResultEl) {
+        testN8nBtn.addEventListener('click', async function () {
+            const webhookUrl = n8nUrlInput.value.trim();
+            const secret = secretInput ? secretInput.value.trim() : '';
+            if (!webhookUrl) {
+                n8nResultEl.innerHTML = '<div class="telad-test-err">لطفاً ابتدا آدرس Webhook سرور n8n را وارد کنید.</div>';
+                return;
+            }
+            testN8nBtn.disabled = true;
+            testN8nBtn.textContent = 'در حال ارسال پینگ به n8n...';
+            n8nResultEl.innerHTML = '<div class="telad-adm-muted">در حال تست اتصال به سرور n8n...</div>';
+            try {
+                const resp = await fetch(TELAD_ADMIN.restUrl + '/admin/test-n8n', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'X-WP-Nonce': TELAD_ADMIN.nonce,
+                    },
+                    body: JSON.stringify({ webhook_url: webhookUrl, secret }),
+                });
+                const data = await resp.json();
+                if (data.ok) {
+                    const r = data.response || {};
+                    const acc = r.account ? ` | اکانت تلگرام: ${escapeHtml(r.account.account_id || 'متصل')} (${escapeHtml(r.account.currency || 'TON')})` : '';
+                    n8nResultEl.innerHTML = `<div class="telad-test-ok"><strong>اتصال به پل n8n با موفقیت برقرار شد (${data.latency_ms}ms)!</strong>${acc}</div>`;
+                } else {
+                    n8nResultEl.innerHTML = `<div class="telad-test-err"><strong>خطای اتصال به n8n:</strong> ${escapeHtml(data.error || 'پاسخ نامعتبر')}</div>`;
+                }
+            } catch (err) {
+                n8nResultEl.innerHTML = `<div class="telad-test-err">خطای شبکه: ${escapeHtml(err.message)}</div>`;
+            } finally {
+                testN8nBtn.disabled = false;
+                testN8nBtn.textContent = 'تست اتصال زنده به n8n';
+            }
+        });
+    }
 })();

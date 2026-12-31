@@ -1,0 +1,306 @@
+{
+  "name": "TelAd Bridge — WordPress (Iran) <-> Telegram Ads API",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "telad-bridge",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "telad-webhook-in",
+      "name": "TelAd WordPress Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [220, 340],
+      "webhookId": "telad-bridge-main"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "cfg-secret",
+              "name": "TELAD_SECRET",
+              "value": "REPLACE_WITH_YOUR_WP_TELAD_SECRET",
+              "type": "string"
+            },
+            {
+              "id": "cfg-tg-token",
+              "name": "TELEGRAM_ADS_TOKEN",
+              "value": "REPLACE_WITH_YOUR_PROMOTEAPI_BEARER_TOKEN",
+              "type": "string"
+            },
+            {
+              "id": "cfg-tg-base",
+              "name": "TELEGRAM_ADS_BASE",
+              "value": "https://promoteapi.telegram.org",
+              "type": "string"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      },
+      "id": "telad-config",
+      "name": "1. Config (Secret & TG Token)",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [460, 340]
+    },
+    {
+      "parameters": {
+        "jsCode": "const item = $input.first().json;\nconst headers = item.headers || {};\nconst providedSecret = String(headers['x-telad-secret'] || headers['X-TelAd-Secret'] || '').trim();\nconst expectedSecret = String(item.TELAD_SECRET || '').trim();\nconst body = item.body || {};\n\nconst authorized = Boolean(expectedSecret && providedSecret && providedSecret === expectedSecret);\n\nreturn [{\n  json: {\n    authorized,\n    event: body.event || 'unknown',\n    idempotency_key: body.idempotency_key || headers['idempotency-key'] || '',\n    callback_url: body.callback_url || '',\n    site_url: body.site_url || '',\n    telegram_config: body.telegram_config || {},\n    data: body.data || {},\n    TELEGRAM_ADS_TOKEN: item.TELEGRAM_ADS_TOKEN || '',\n    TELEGRAM_ADS_BASE: (item.TELEGRAM_ADS_BASE || 'https://promoteapi.telegram.org').replace(/\\/$/, ''),\n  }\n}];"
+      },
+      "id": "telad-auth-check",
+      "name": "2. Verify X-TelAd-Secret",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [700, 340]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "auth-ok",
+              "leftValue": "={{ $json.authorized }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "telad-if-auth",
+      "name": "3. Authorized?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [940, 340]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { \"ok\": false, \"error\": \"دسترسی غیرمجاز: کلید امنیتی X-TelAd-Secret مطابقت ندارد.\" } }}",
+        "options": {
+          "responseCode": 401
+        }
+      },
+      "id": "telad-resp-401",
+      "name": "Respond 401 Unauthorized",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [1180, 540]
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "strict" },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.event }}",
+                    "rightValue": "system.test",
+                    "operator": { "type": "string", "operation": "equals" }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "system.test"
+            },
+            {
+              "conditions": {
+                "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "strict" },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.event }}",
+                    "rightValue": "campaign.create",
+                    "operator": { "type": "string", "operation": "equals" }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "campaign.create"
+            },
+            {
+              "conditions": {
+                "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "strict" },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.event }}",
+                    "rightValue": "campaign.pause",
+                    "operator": { "type": "string", "operation": "equals" }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "campaign.pause"
+            },
+            {
+              "conditions": {
+                "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "strict" },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.event }}",
+                    "rightValue": "campaign.resume",
+                    "operator": { "type": "string", "operation": "equals" }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "campaign.resume"
+            },
+            {
+              "conditions": {
+                "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "strict" },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.event }}",
+                    "rightValue": "campaign.topup",
+                    "operator": { "type": "string", "operation": "equals" }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "campaign.topup"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "telad-switch-event",
+      "name": "4. Route by Event",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [1180, 260]
+    },
+    {
+      "parameters": {
+        "jsCode": "const item = $input.first().json;\nconst token = item.TELEGRAM_ADS_TOKEN;\nconst base = item.TELEGRAM_ADS_BASE;\n\nif (!token || token.includes('REPLACE_WITH')) {\n  return [{ json: { ok: true, bridge_alive: true, account: { account_id: 'n8n-bridge-ready (توکن تلگرام هنوز ست نشده)', currency: 'TON' } } }];\n}\n\ntry {\n  const res = await this.helpers.httpRequest({\n    method: 'POST',\n    url: `${base}/getCurrentAccount`,\n    headers: {\n      Authorization: `Bearer ${token}`,\n      'Content-Type': 'application/json',\n    },\n    body: {},\n    json: true,\n  });\n  if (!res || !res.ok) {\n    return [{ json: { ok: false, error: `خطای Telegram Ads API: ${res?.error || 'UNKNOWN'}` } }];\n  }\n  return [{ json: { ok: true, bridge_alive: true, account: res.result || res } }];\n} catch (err) {\n  return [{ json: { ok: false, error: `خطای ارتباط n8n با تلگرام: ${err.message}` } }];\n}"
+      },
+      "id": "telad-handle-test",
+      "name": "Test Telegram Ads Account",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1480, 40]
+    },
+    {
+      "parameters": {
+        "jsCode": "const item = $input.first().json;\nconst token = item.TELEGRAM_ADS_TOKEN;\nconst base = item.TELEGRAM_ADS_BASE;\nconst d = item.data || {};\nconst idemKey = item.idempotency_key || `telad-${d.campaign_id}-${Date.now()}`;\n\nif (!token || token.includes('REPLACE_WITH')) {\n  return [{ json: { ok: false, error: 'توکن API تلگرام ادز درون نود Config در n8n تنظیم نشده است.' } }];\n}\n\nasync function tgCall(method, body, useIdem = false) {\n  const headers = {\n    Authorization: `Bearer ${token}`,\n    'Content-Type': 'application/json',\n  };\n  if (useIdem) headers['Idempotency-Key'] = idemKey;\n  const res = await this.helpers.httpRequest({\n    method: 'POST',\n    url: `${base}/${method}`,\n    headers,\n    body,\n    json: true,\n  });\n  if (!res || !res.ok) {\n    throw new Error(res?.error || `TELEGRAM_ERROR_${method}`);\n  }\n  return res.result || res;\n}\n\ntry {\n  // 1. Resolve target channel usernames to Telegram channel_ids\n  const channelIds = [];\n  const handles = Array.isArray(d.target_channels) ? d.target_channels : [];\n  for (const h of handles) {\n    const clean = String(h || '').replace(/^@/, '').trim();\n    if (!clean) continue;\n    try {\n      const ch = await tgCall.call(this, 'getTargetChannel', { username: clean });\n      if (ch && ch.channel_id) channelIds.push(ch.channel_id);\n    } catch (e) {\n      // Skip invalid or non-monetized channel silently\n    }\n  }\n\n  // 2. Create Ad on official Telegram Ads API\n  const createPayload = {\n    title: String(d.title || 'TelAd Campaign').slice(0, 60),\n    text: String(d.ad_text || '').slice(0, 160),\n    promote_url: d.promote_url || `https://t.me/${String(d.target_handle || '').replace(/^@/, '')}`,\n    placement: d.placement || 'channels',\n    cpm: Number(d.cpm_ton || 0.15),\n    initial_budget: Number(d.budget_ton || 1),\n    target: {\n      type: 'channels',\n      channel_ids: channelIds,\n    },\n  };\n\n  const created = await tgCall.call(this, 'createAd', createPayload, true);\n  const adId = String(created.ad_id || '');\n\n  // 3. Submit Ad for Telegram Moderation if auto_submit enabled\n  if (adId && d.auto_submit) {\n    await tgCall.call(this, 'submitAdForReview', { ad_id: adId });\n  }\n\n  return [{\n    json: {\n      ok: true,\n      campaign_id: d.campaign_id,\n      telegram_ad_id: adId,\n      resolved_channels: channelIds.length,\n      status: 'in_review',\n      user_message: 'کمپین از طریق سرور اتوماسیون n8n در تلگرام ادز ثبت و به صف بررسی ارسال شد.',\n    }\n  }];\n} catch (err) {\n  return [{\n    json: {\n      ok: false,\n      campaign_id: d.campaign_id,\n      error: `خطای ثبت تبلیغ در تلگرام ادز: ${err.message}`,\n    }\n  }];\n}"
+      },
+      "id": "telad-handle-create",
+      "name": "Create & Submit Telegram Ad",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1480, 200]
+    },
+    {
+      "parameters": {
+        "jsCode": "const item = $input.first().json;\nconst token = item.TELEGRAM_ADS_TOKEN;\nconst base = item.TELEGRAM_ADS_BASE;\nconst d = item.data || {};\nconst isPaused = item.event === 'campaign.pause' ? true : Boolean(d.is_paused);\n\nif (!d.telegram_ad_id || String(d.telegram_ad_id).startsWith('DEMO-')) {\n  return [{ json: { ok: true, skipped: true } }];\n}\n\ntry {\n  const res = await this.helpers.httpRequest({\n    method: 'POST',\n    url: `${base}/editAd`,\n    headers: {\n      Authorization: `Bearer ${token}`,\n      'Content-Type': 'application/json',\n    },\n    body: {\n      ad_id: String(d.telegram_ad_id),\n      is_paused: isPaused,\n    },\n    json: true,\n  });\n  if (!res || !res.ok) {\n    return [{ json: { ok: false, error: `خطای تغییر وضعیت در تلگرام: ${res?.error || 'UNKNOWN'}` } }];\n  }\n  return [{ json: { ok: true, status: isPaused ? 'paused' : 'active' } }];\n} catch (err) {\n  return [{ json: { ok: false, error: err.message } }];\n}"
+      },
+      "id": "telad-handle-pause",
+      "name": "Pause / Resume Telegram Ad",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1480, 360]
+    },
+    {
+      "parameters": {
+        "jsCode": "const item = $input.first().json;\nconst token = item.TELEGRAM_ADS_TOKEN;\nconst base = item.TELEGRAM_ADS_BASE;\nconst d = item.data || {};\nconst idemKey = item.idempotency_key || `topup-${d.campaign_id}-${Date.now()}`;\n\nif (!d.telegram_ad_id || String(d.telegram_ad_id).startsWith('DEMO-')) {\n  return [{ json: { ok: true, skipped: true } }];\n}\n\ntry {\n  const res = await this.helpers.httpRequest({\n    method: 'POST',\n    url: `${base}/increaseAdBudget`,\n    headers: {\n      Authorization: `Bearer ${token}`,\n      'Content-Type': 'application/json',\n      'Idempotency-Key': idemKey,\n    },\n    body: {\n      ad_id: String(d.telegram_ad_id),\n      amount: Number(d.additional_ton || 0.5),\n    },\n    json: true,\n  });\n  if (!res || !res.ok) {\n    return [{ json: { ok: false, error: `خطای افزایش بودجه در تلگرام: ${res?.error || 'UNKNOWN'}` } }];\n  }\n  return [{ json: { ok: true, result: res.result || res } }];\n} catch (err) {\n  return [{ json: { ok: false, error: err.message } }];\n}"
+      },
+      "id": "telad-handle-topup",
+      "name": "Increase Telegram Ad Budget",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1480, 520]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "telad-resp-ok",
+      "name": "Respond to WordPress",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [1780, 280]
+    }
+  ],
+  "connections": {
+    "TelAd WordPress Webhook": {
+      "main": [
+        [{ "node": "1. Config (Secret & TG Token)", "type": "main", "index": 0 }]
+      ]
+    },
+    "1. Config (Secret & TG Token)": {
+      "main": [
+        [{ "node": "2. Verify X-TelAd-Secret", "type": "main", "index": 0 }]
+      ]
+    },
+    "2. Verify X-TelAd-Secret": {
+      "main": [
+        [{ "node": "3. Authorized?", "type": "main", "index": 0 }]
+      ]
+    },
+    "3. Authorized?": {
+      "main": [
+        [{ "node": "4. Route by Event", "type": "main", "index": 0 }],
+        [{ "node": "Respond 401 Unauthorized", "type": "main", "index": 0 }]
+      ]
+    },
+    "4. Route by Event": {
+      "main": [
+        [{ "node": "Test Telegram Ads Account", "type": "main", "index": 0 }],
+        [{ "node": "Create & Submit Telegram Ad", "type": "main", "index": 0 }],
+        [{ "node": "Pause / Resume Telegram Ad", "type": "main", "index": 0 }],
+        [{ "node": "Pause / Resume Telegram Ad", "type": "main", "index": 0 }],
+        [{ "node": "Increase Telegram Ad Budget", "type": "main", "index": 0 }]
+      ]
+    },
+    "Test Telegram Ads Account": {
+      "main": [
+        [{ "node": "Respond to WordPress", "type": "main", "index": 0 }]
+      ]
+    },
+    "Create & Submit Telegram Ad": {
+      "main": [
+        [{ "node": "Respond to WordPress", "type": "main", "index": 0 }]
+      ]
+    },
+    "Pause / Resume Telegram Ad": {
+      "main": [
+        [{ "node": "Respond to WordPress", "type": "main", "index": 0 }]
+      ]
+    },
+    "Increase Telegram Ad Budget": {
+      "main": [
+        [{ "node": "Respond to WordPress", "type": "main", "index": 0 }]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "meta": {
+    "templateCredsSetupCompleted": false
+  }
+}

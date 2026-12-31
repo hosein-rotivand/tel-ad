@@ -127,9 +127,14 @@ function telad_default_settings() {
         'telegram_bot_username'  => '@telad_ir_bot',
         'support_telegram'       => '@telad_support',
         // Telegram Ads API & Treasury
-        'tg_api_mode'            => 'demo', // demo | live
+        'tg_api_mode'            => 'demo', // demo | n8n | live
         'tg_api_token'           => '',
         'tg_account_currency'    => 'TON',
+        // n8n Bridge (Iran Host -> Foreign n8n Server -> Telegram Ads API)
+        'n8n_webhook_url'        => '',
+        'n8n_secret_token'       => '',
+        'n8n_sync_mode'          => 'sync', // sync | async
+        'n8n_timeout'            => 25,
         'ton_usd_rate'           => 0.68,
         'usd_toman_rate'         => 294000,
         'fx_buffer_percent'      => 3,

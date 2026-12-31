@@ -142,16 +142,21 @@ function telad_handle_admin_actions() {
 
     // 2. Save Telegram Ads API & FX Treasury settings.
     if ( $action === 'save_telegram_api' ) {
-        $settings['tg_api_mode']          = ( ( $_POST['tg_api_mode'] ?? 'demo' ) === 'live' ) ? 'live' : 'demo';
+        $raw_mode                         = sanitize_key( $_POST['tg_api_mode'] ?? 'demo' );
+        $settings['tg_api_mode']          = in_array( $raw_mode, array( 'demo', 'n8n', 'live' ), true ) ? $raw_mode : 'demo';
         $settings['tg_api_token']         = sanitize_text_field( trim( wp_unslash( $_POST['tg_api_token'] ?? '' ) ) );
         $settings['tg_account_currency']  = in_array( $_POST['tg_account_currency'] ?? 'TON', array( 'TON', 'EUR', 'XTR' ), true ) ? $_POST['tg_account_currency'] : 'TON';
+        $settings['n8n_webhook_url']      = esc_url_raw( trim( wp_unslash( $_POST['n8n_webhook_url'] ?? '' ) ) );
+        $settings['n8n_secret_token']     = sanitize_text_field( trim( wp_unslash( $_POST['n8n_secret_token'] ?? '' ) ) );
+        $settings['n8n_sync_mode']        = ( ( $_POST['n8n_sync_mode'] ?? 'sync' ) === 'async' ) ? 'async' : 'sync';
+        $settings['n8n_timeout']          = max( 5, min( 60, (int) ( $_POST['n8n_timeout'] ?? 25 ) ) );
         $settings['ton_usd_rate']         = max( 0.01, (float) ( $_POST['ton_usd_rate'] ?? 0.68 ) );
         $settings['usd_toman_rate']       = max( 1000, (float) ( $_POST['usd_toman_rate'] ?? 294000 ) );
         $settings['fx_buffer_percent']    = max( 0, min( 50, (float) ( $_POST['fx_buffer_percent'] ?? 3 ) ) );
         $settings['auto_submit_to_tg']    = ! empty( $_POST['auto_submit_to_tg'] ) ? 1 : 0;
         $settings['auto_refund_declined'] = ! empty( $_POST['auto_refund_declined'] ) ? 1 : 0;
         update_option( 'telad_settings', $settings );
-        $notice = 'تنظیمات API رسمی تلگرام ادز و نرخ خزانه ذخیره شد.';
+        $notice = 'تنظیمات API تلگرام ادز، پل واسط n8n و نرخ خزانه ذخیره شد.';
     }
 
     // 3. Save Pricing & Speed Plans.
@@ -682,6 +687,8 @@ function telad_admin_tab_campaigns() {
  */
 function telad_admin_tab_telegram( $settings ) {
     $ton_toman = round( (float) $settings['ton_usd_rate'] * (float) $settings['usd_toman_rate'] * ( 1 + ( (float) $settings['fx_buffer_percent'] / 100 ) ) );
+    $callback_url  = rest_url( 'telad/v1/n8n/callback' );
+    $sync_list_url = rest_url( 'telad/v1/n8n/active-campaigns' );
     ?>
     <form method="post" class="telad-adm-form">
         <?php wp_nonce_field( 'telad_admin_save', 'telad_admin_nonce' ); ?>
@@ -690,10 +697,10 @@ function telad_admin_tab_telegram( $settings ) {
         <div class="telad-adm-card">
             <div class="telad-adm-card-head">
                 <div>
-                    <h2>اتصال به API رسمی تلگرام ادز (promoteapi.telegram.org)</h2>
-                    <p class="telad-adm-muted">کلید API اکانت اصلی TON خود را از آدرس <code dir="ltr">ads.telegram.org/account/api</code> دریافت و اینجا وارد کنید.</p>
+                    <h2>اتصال به تلگرام ادز (از طریق پل n8n یا مستقیم)</h2>
+                    <p class="telad-adm-muted">برای هاست‌های داخل ایران، حالت <strong>«پل واسط n8n»</strong> را انتخاب کنید تا تمام درخواست‌ها به‌صورت امن از طریق سرور n8n خارج به <code dir="ltr">promoteapi.telegram.org</code> ارسال شوند.</p>
                 </div>
-                <button type="button" class="telad-adm-btn telad-adm-btn-outline" id="telad-test-tg-btn">تست اتصال API تلگرام</button>
+                <button type="button" class="telad-adm-btn telad-adm-btn-outline" id="telad-test-tg-btn">تست اتصال مستقیم تلگرام</button>
             </div>
 
             <div id="telad-tg-test-result" class="telad-test-result" style="margin-bottom:14px;"></div>
@@ -701,9 +708,10 @@ function telad_admin_tab_telegram( $settings ) {
             <div class="telad-adm-fields-3">
                 <div class="telad-field">
                     <label>حالت اجرا</label>
-                    <select name="tg_api_mode">
+                    <select name="tg_api_mode" id="telad-tg-mode-select">
                         <option value="demo" <?php selected( $settings['tg_api_mode'], 'demo' ); ?>>حالت دمو / تست (بدون ارسال به تلگرام)</option>
-                        <option value="live" <?php selected( $settings['tg_api_mode'], 'live' ); ?>>حالت واقعی Live (ارسال خودکار به promoteapi.telegram.org)</option>
+                        <option value="n8n" <?php selected( $settings['tg_api_mode'], 'n8n' ); ?>>پل واسط n8n (پیشنهادی برای هاست ایران)</option>
+                        <option value="live" <?php selected( $settings['tg_api_mode'], 'live' ); ?>>اتصال مستقیم Live (مخصوص هاست خارج)</option>
                     </select>
                 </div>
                 <div class="telad-field">
@@ -715,8 +723,67 @@ function telad_admin_tab_telegram( $settings ) {
                     </select>
                 </div>
                 <div class="telad-field">
-                    <label>کلید API تلگرام ادز (Bearer Token)</label>
+                    <label>کلید API تلگرام ادز (فقط برای حالت مستقیم Live)</label>
                     <input type="password" dir="ltr" id="telad-tg-token-input" name="tg_api_token" value="<?php echo esc_attr( $settings['tg_api_token'] ); ?>" placeholder="tgads_..." autocomplete="off">
+                </div>
+            </div>
+        </div>
+
+        <div class="telad-adm-card" id="telad-n8n-settings-card">
+            <div class="telad-adm-card-head">
+                <div>
+                    <h2>تنظیمات پل واسط n8n (مخصوص هاست ایران ↔ سرور خارج)</h2>
+                    <p class="telad-adm-muted">در این حالت، کلید API تلگرام ادز امن درون n8n نگهداری می‌شود و وردپرس تمام رویدادهای ساخت، توقف، ادامه و افزایش بودجه کمپین را با هدر امنیتی <code dir="ltr">X-TelAd-Secret</code> به n8n می‌فرستد.</p>
+                </div>
+                <button type="button" class="telad-adm-btn telad-adm-btn-outline" id="telad-test-n8n-btn">تست اتصال زنده به n8n</button>
+            </div>
+
+            <div id="telad-n8n-test-result" class="telad-test-result" style="margin-bottom:14px;"></div>
+
+            <div class="telad-adm-fields-4">
+                <div class="telad-field telad-col-span-2">
+                    <label>آدرس Webhook اصلی n8n (Production Webhook URL)</label>
+                    <input type="url" dir="ltr" id="telad-n8n-url-input" name="n8n_webhook_url" value="<?php echo esc_attr( $settings['n8n_webhook_url'] ?? '' ); ?>" placeholder="https://n8n.yourdomain.com/webhook/telad-bridge">
+                </div>
+                <div class="telad-field telad-col-span-2">
+                    <label>کلید امنیتی مشترک (هدر <code>X-TelAd-Secret</code>)</label>
+                    <div style="display:flex;gap:8px;">
+                        <input type="text" dir="ltr" id="telad-n8n-secret-input" name="n8n_secret_token" value="<?php echo esc_attr( $settings['n8n_secret_token'] ?? '' ); ?>" placeholder="telad_sec_..." style="flex:1;">
+                        <button type="button" class="telad-adm-btn telad-adm-btn-outline" id="telad-gen-secret-btn">تولید کلید امن</button>
+                    </div>
+                </div>
+            </div>
+
+            <div class="telad-adm-fields-3">
+                <div class="telad-field">
+                    <label>حالت پاسخ‌دهی وب‌هوک n8n</label>
+                    <select name="n8n_sync_mode">
+                        <option value="sync" <?php selected( $settings['n8n_sync_mode'] ?? 'sync', 'sync' ); ?>>همزمان Sync (با نود Respond to Webhook — پیشنهادی)</option>
+                        <option value="async" <?php selected( $settings['n8n_sync_mode'] ?? 'sync', 'async' ); ?>>صف غیرهمزمان Async (پاسخ فوری + ارسال نتیجه از Callback)</option>
+                    </select>
+                </div>
+                <div class="telad-field">
+                    <label>حداکثر زمان انتظار (Timeout به ثانیه)</label>
+                    <input type="number" min="5" max="60" name="n8n_timeout" value="<?php echo (int) ( $settings['n8n_timeout'] ?? 25 ); ?>">
+                </div>
+                <div class="telad-field">
+                    <label>فایل‌های Workflow آماده ایمپورت در n8n</label>
+                    <div style="font-size:12px;color:#475569;padding-top:8px;">پوشه <code dir="ltr">n8n/</code> درون مخزن قالب شامل دو فلو آماده (<code dir="ltr">telad-main-bridge-workflow.json</code> و <code dir="ltr">telad-stats-sync-cron-workflow.json</code>) است.</div>
+                </div>
+            </div>
+
+            <div class="telad-fx-preview-box" style="margin-top:12px;line-height:2;">
+                <div><strong>آدرس‌های ورودی وردپرس برای تنظیم درون n8n (ارسال همراه با هدر <code dir="ltr">X-TelAd-Secret</code>):</strong></div>
+                <div>۱. به‌روزرسانی وضعیت و آمار کمپین (POST): <code dir="ltr" id="telad-cb-url"><?php echo esc_html( $callback_url ); ?></code> <button type="button" class="telad-adm-btn telad-adm-btn-outline telad-adm-btn-sm telad-copy-btn" data-copy="<?php echo esc_attr( $callback_url ); ?>">کپی</button></div>
+                <div>۲. دریافت لیست کمپین‌های فعال برای سینک دوره‌ای (GET): <code dir="ltr" id="telad-sync-url"><?php echo esc_html( $sync_list_url ); ?></code> <button type="button" class="telad-adm-btn telad-adm-btn-outline telad-adm-btn-sm telad-copy-btn" data-copy="<?php echo esc_attr( $sync_list_url ); ?>">کپی</button></div>
+            </div>
+        </div>
+
+        <div class="telad-adm-card">
+            <div class="telad-adm-card-head">
+                <div>
+                    <h2>نرخ خزانه TON و قوانین خودکارسازی</h2>
+                    <p class="telad-adm-muted">تبدیل خودکار بودجه تومانی کاربران به TON برای ارسال به n8n و تلگرام ادز.</p>
                 </div>
             </div>
 

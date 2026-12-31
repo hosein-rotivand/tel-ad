@@ -78,6 +78,29 @@ add_action( 'rest_api_init', function () {
             return current_user_can( 'manage_options' );
         },
     ) );
+
+    // Admin-only: Test n8n Webhook Bridge connection.
+    register_rest_route( $ns, '/admin/test-n8n', array(
+        'methods'             => 'POST',
+        'callback'            => 'telad_rest_admin_test_n8n',
+        'permission_callback' => function () {
+            return current_user_can( 'manage_options' );
+        },
+    ) );
+
+    // n8n -> WordPress Inbound Callback (update campaign status, telegram_ad_id, stats, auto-refund).
+    register_rest_route( $ns, '/n8n/callback', array(
+        'methods'             => 'POST',
+        'callback'            => 'telad_rest_n8n_callback',
+        'permission_callback' => 'telad_rest_verify_n8n_secret',
+    ) );
+
+    // n8n -> WordPress Scheduled Stats Sync (list campaigns needing Telegram Ads sync).
+    register_rest_route( $ns, '/n8n/active-campaigns', array(
+        'methods'             => 'GET',
+        'callback'            => 'telad_rest_n8n_active_campaigns',
+        'permission_callback' => 'telad_rest_verify_n8n_secret',
+    ) );
 } );
 
 /**
@@ -331,6 +354,8 @@ function telad_rest_create_campaign( WP_REST_Request $request ) {
 
     // Dispatch to official Telegram Ads API (or Demo runner).
     $api_result = TelAd_Telegram_Ads_API::submit_campaign( array(
+        'campaign_id'     => $campaign_id,
+        'user_id'         => $user_id,
         'title'           => $title,
         'target_handle'   => $target_handle,
         'ad_text'         => $ad_text,
@@ -402,13 +427,19 @@ function telad_rest_campaign_action( WP_REST_Request $request ) {
     }
 
     if ( $action === 'pause' ) {
-        TelAd_Telegram_Ads_API::set_pause_state( $campaign['telegram_ad_id'], true );
+        $res = TelAd_Telegram_Ads_API::set_pause_state( $campaign['telegram_ad_id'], true, $campaign_id, $user_id );
+        if ( is_wp_error( $res ) ) {
+            return $res;
+        }
         $wpdb->update( $table, array( 'status' => 'paused', 'updated_at' => current_time( 'mysql' ) ), array( 'id' => $campaign_id ) );
         return rest_ensure_response( array( 'ok' => true, 'status' => 'paused', 'message' => 'کمپین متوقف شد.' ) );
     }
 
     if ( $action === 'resume' ) {
-        TelAd_Telegram_Ads_API::set_pause_state( $campaign['telegram_ad_id'], false );
+        $res = TelAd_Telegram_Ads_API::set_pause_state( $campaign['telegram_ad_id'], false, $campaign_id, $user_id );
+        if ( is_wp_error( $res ) ) {
+            return $res;
+        }
         $wpdb->update( $table, array( 'status' => 'active', 'updated_at' => current_time( 'mysql' ) ), array( 'id' => $campaign_id ) );
         return rest_ensure_response( array( 'ok' => true, 'status' => 'active', 'message' => 'اجرای کمپین از سر گرفته شد.' ) );
     }
@@ -422,7 +453,11 @@ function telad_rest_campaign_action( WP_REST_Request $request ) {
         if ( is_wp_error( $tx ) ) {
             return $tx;
         }
-        TelAd_Telegram_Ads_API::increase_budget( $campaign['telegram_ad_id'], $add_amount );
+        $res = TelAd_Telegram_Ads_API::increase_budget( $campaign['telegram_ad_id'], $add_amount, $campaign_id, $user_id );
+        if ( is_wp_error( $res ) ) {
+            telad_wallet_transact( $user_id, $add_amount, 'refund', 'بازگشت خودکار افزایش بودجه به‌دلیل خطای ارتباط کمپین #' . $campaign_id, 'wallet', $campaign_id );
+            return $res;
+        }
         $new_budget = (int) $campaign['budget_toman'] + $add_amount;
         $wpdb->update( $table, array( 'budget_toman' => $new_budget, 'updated_at' => current_time( 'mysql' ) ), array( 'id' => $campaign_id ) );
         return rest_ensure_response( array(
@@ -597,5 +632,172 @@ function telad_rest_admin_test_telegram( WP_REST_Request $request ) {
     return rest_ensure_response( array(
         'ok'      => true,
         'account' => $res,
+    ) );
+}
+
+/**
+ * Verify X-TelAd-Secret header for inbound n8n -> WordPress requests.
+ */
+function telad_rest_verify_n8n_secret( WP_REST_Request $request ) {
+    $settings = telad_get_settings();
+    $expected = trim( (string) ( $settings['n8n_secret_token'] ?? '' ) );
+    if ( empty( $expected ) ) {
+        return new WP_Error( 'n8n_secret_not_set', 'کلید امنیتی n8n در پنل مدیریت وردپرس تنظیم نشده است.', array( 'status' => 503 ) );
+    }
+    $provided = trim( (string) $request->get_header( 'x-telad-secret' ) );
+    if ( empty( $provided ) || ! hash_equals( $expected, $provided ) ) {
+        return new WP_Error( 'n8n_unauthorized', 'کلید امنیتی X-TelAd-Secret نامعتبر است.', array( 'status' => 401 ) );
+    }
+    return true;
+}
+
+/**
+ * POST /telad/v1/admin/test-n8n — Live ping from WP Admin to n8n Webhook Bridge.
+ */
+function telad_rest_admin_test_n8n( WP_REST_Request $request ) {
+    $p      = $request->get_json_params();
+    $url    = esc_url_raw( trim( (string) ( $p['webhook_url'] ?? '' ) ) );
+    $secret = sanitize_text_field( trim( (string) ( $p['secret'] ?? '' ) ) );
+
+    $res = TelAd_Telegram_Ads_API::test_n8n_connection( $url, $secret );
+    if ( is_wp_error( $res ) ) {
+        return rest_ensure_response( array(
+            'ok'    => false,
+            'error' => $res->get_error_message(),
+        ) );
+    }
+
+    return rest_ensure_response( array(
+        'ok'         => true,
+        'latency_ms' => (int) ( $res['latency_ms'] ?? 0 ),
+        'response'   => $res,
+    ) );
+}
+
+/**
+ * POST /telad/v1/n8n/callback — Receives campaign status, telegram_ad_id, live stats, and decline refunds from n8n.
+ */
+function telad_rest_n8n_callback( WP_REST_Request $request ) {
+    global $wpdb;
+    $p     = $request->get_json_params();
+    $table = $wpdb->prefix . 'telad_campaigns';
+
+    $campaign_id    = (int) ( $p['campaign_id'] ?? 0 );
+    $telegram_ad_id = sanitize_text_field( (string) ( $p['telegram_ad_id'] ?? '' ) );
+
+    $row = null;
+    if ( $campaign_id > 0 ) {
+        $row = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$table} WHERE id = %d", $campaign_id ), ARRAY_A );
+    } elseif ( ! empty( $telegram_ad_id ) ) {
+        $row = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$table} WHERE telegram_ad_id = %s", $telegram_ad_id ), ARRAY_A );
+    }
+
+    if ( ! $row ) {
+        return new WP_Error( 'campaign_not_found', 'کمپین مورد نظر برای به‌روزرسانی یافت نشد.', array( 'status' => 404 ) );
+    }
+
+    $cid    = (int) $row['id'];
+    $update = array( 'updated_at' => current_time( 'mysql' ) );
+
+    if ( ! empty( $telegram_ad_id ) ) {
+        $update['telegram_ad_id'] = $telegram_ad_id;
+    }
+
+    $allowed_statuses = array( 'in_review', 'active', 'paused', 'declined', 'completed' );
+    $new_status       = isset( $p['status'] ) ? sanitize_key( $p['status'] ) : $row['status'];
+    if ( in_array( $new_status, $allowed_statuses, true ) ) {
+        $update['status'] = $new_status;
+    }
+
+    if ( isset( $p['views'] ) ) {
+        $update['views'] = max( 0, (int) $p['views'] );
+    }
+    if ( isset( $p['conversions'] ) ) {
+        $update['conversions'] = max( 0, (int) $p['conversions'] );
+    }
+    if ( isset( $p['spent_toman'] ) ) {
+        $update['spent_toman'] = min( (int) $row['budget_toman'], max( 0, (int) $p['spent_toman'] ) );
+    } elseif ( isset( $p['spent_ton'] ) ) {
+        $calc_toman            = TelAd_Telegram_Ads_API::ton_to_toman( (float) $p['spent_ton'] );
+        $update['spent_toman'] = min( (int) $row['budget_toman'], max( 0, $calc_toman ) );
+    }
+    if ( isset( $p['decline_reason'] ) ) {
+        $update['decline_reason'] = sanitize_textarea_field( (string) $p['decline_reason'] );
+    }
+
+    $wpdb->update( $table, $update, array( 'id' => $cid ) );
+
+    // Idempotent auto-refund if campaign is declined and has not been refunded before.
+    $refunded_amount = 0;
+    $settings        = telad_get_settings();
+    $should_refund   = ( $new_status === 'declined' ) && ( ! empty( $p['refund_remaining'] ) || ! empty( $settings['auto_refund_declined'] ) );
+
+    if ( $should_refund ) {
+        $tx_table       = $wpdb->prefix . 'telad_transactions';
+        $already_refund = (int) $wpdb->get_var(
+            $wpdb->prepare( "SELECT COUNT(*) FROM {$tx_table} WHERE campaign_id = %d AND type = 'refund'", $cid )
+        );
+        if ( $already_refund === 0 ) {
+            $spent     = isset( $update['spent_toman'] ) ? (int) $update['spent_toman'] : (int) $row['spent_toman'];
+            $remaining = max( 0, (int) $row['budget_toman'] - $spent );
+            if ( $remaining > 0 ) {
+                $ref = telad_wallet_transact(
+                    (int) $row['user_id'],
+                    $remaining,
+                    'refund',
+                    'بازگشت خودکار بودجه کمپین ردشده #' . $cid . ' (اعلام از n8n)',
+                    'wallet',
+                    $cid
+                );
+                if ( ! is_wp_error( $ref ) ) {
+                    $refunded_amount = $remaining;
+                }
+            }
+        }
+    }
+
+    return rest_ensure_response( array(
+        'ok'             => true,
+        'campaign_id'    => $cid,
+        'status'         => $update['status'] ?? $row['status'],
+        'refunded_toman' => $refunded_amount,
+    ) );
+}
+
+/**
+ * GET /telad/v1/n8n/active-campaigns — Lists in_review/active campaigns for n8n scheduled stats sync.
+ */
+function telad_rest_n8n_active_campaigns( WP_REST_Request $request ) {
+    global $wpdb;
+    $table = $wpdb->prefix . 'telad_campaigns';
+    $rows  = $wpdb->get_results(
+        "SELECT id, user_id, title, target_handle, telegram_ad_id, status, budget_toman, spent_toman, views, conversions
+         FROM {$table}
+         WHERE status IN ('in_review', 'active')
+           AND telegram_ad_id <> ''
+           AND telegram_ad_id NOT LIKE 'DEMO-%'
+           AND telegram_ad_id NOT LIKE 'N8N-QUEUE-%'
+         ORDER BY id DESC LIMIT 100",
+        ARRAY_A
+    );
+
+    $campaigns = array();
+    foreach ( $rows as $r ) {
+        $meta = get_user_meta( (int) $r['user_id'], 'telad_user_settings', true );
+        $r['id']                    = (int) $r['id'];
+        $r['user_id']               = (int) $r['user_id'];
+        $r['budget_toman']          = (int) $r['budget_toman'];
+        $r['spent_toman']           = (int) $r['spent_toman'];
+        $r['views']                 = (int) $r['views'];
+        $r['conversions']           = (int) $r['conversions'];
+        $r['user_telegram_chat_id'] = is_array( $meta ) ? (string) ( $meta['telegram_chat_id'] ?? '' ) : '';
+        $campaigns[]                = $r;
+    }
+
+    return rest_ensure_response( array(
+        'ok'           => true,
+        'count'        => count( $campaigns ),
+        'callback_url' => rest_url( 'telad/v1/n8n/callback' ),
+        'campaigns'    => $campaigns,
     ) );
 }

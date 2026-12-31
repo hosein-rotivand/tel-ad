@@ -1,0 +1,82 @@
+{
+  "name": "TelAd Cron — Sync Live Telegram Ads Stats to WordPress (Every 15m)",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 15
+            }
+          ]
+        }
+      },
+      "id": "telad-cron-trigger",
+      "name": "Every 15 Minutes",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [220, 300]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "sync-wp-url",
+              "name": "WP_SITE_URL",
+              "value": "https://telad.ir",
+              "type": "string"
+            },
+            {
+              "id": "sync-secret",
+              "name": "TELAD_SECRET",
+              "value": "REPLACE_WITH_YOUR_WP_TELAD_SECRET",
+              "type": "string"
+            },
+            {
+              "id": "sync-tg-token",
+              "name": "TELEGRAM_ADS_TOKEN",
+              "value": "REPLACE_WITH_YOUR_PROMOTEAPI_BEARER_TOKEN",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "telad-sync-config",
+      "name": "1. Config (WP URL, Secret & TG Token)",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [460, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "const cfg = $input.first().json;\nconst wpBase = String(cfg.WP_SITE_URL || '').replace(/\\/$/, '');\nconst secret = String(cfg.TELAD_SECRET || '').trim();\nconst tgToken = String(cfg.TELEGRAM_ADS_TOKEN || '').trim();\n\n// 1. Fetch active / in_review campaigns from Iran WordPress site\nconst listRes = await this.helpers.httpRequest({\n  method: 'GET',\n  url: `${wpBase}/wp-json/telad/v1/n8n/active-campaigns`,\n  headers: {\n    'X-TelAd-Secret': secret,\n    Accept: 'application/json',\n  },\n  json: true,\n});\n\nconst campaigns = Array.isArray(listRes?.campaigns) ? listRes.campaigns : [];\nconst callbackUrl = listRes?.callback_url || `${wpBase}/wp-json/telad/v1/n8n/callback`;\n\nif (campaigns.length === 0) {\n  return [{ json: { synced: 0, message: 'کمپین فعالی برای همگام‌سازی وجود ندارد.' } }];\n}\n\nconst statusMap = {\n  in_review: 'in_review',\n  pending: 'in_review',\n  active: 'active',\n  running: 'active',\n  paused: 'paused',\n  stopped: 'paused',\n  declined: 'declined',\n  rejected: 'declined',\n  completed: 'completed',\n  finished: 'completed',\n};\n\nconst results = [];\n\nfor (const c of campaigns) {\n  try {\n    // 2. Query official Telegram Ads API for latest ad status & metrics\n    const adRes = await this.helpers.httpRequest({\n      method: 'POST',\n      url: 'https://promoteapi.telegram.org/getAd',\n      headers: {\n        Authorization: `Bearer ${tgToken}`,\n        'Content-Type': 'application/json',\n      },\n      body: { ad_id: String(c.telegram_ad_id) },\n      json: true,\n    });\n\n    if (!adRes || !adRes.ok || !adRes.result) {\n      results.push({ campaign_id: c.id, ok: false, error: adRes?.error || 'GET_AD_FAILED' });\n      continue;\n    }\n\n    const ad = adRes.result;\n    const rawStatus = String(ad.status || '').toLowerCase();\n    const mappedStatus = statusMap[rawStatus] || c.status;\n\n    const callbackPayload = {\n      campaign_id: c.id,\n      telegram_ad_id: String(c.telegram_ad_id),\n      status: mappedStatus,\n      views: Number(ad.views ?? ad.impressions ?? c.views ?? 0),\n      conversions: Number(ad.joined ?? ad.clicks ?? c.conversions ?? 0),\n      spent_ton: Number(ad.spent ?? 0),\n      decline_reason: String(ad.decline_reason || ad.moderation_comment || ''),\n      refund_remaining: mappedStatus === 'declined',\n    };\n\n    // 3. Push fresh stats & status back to WordPress (auto-refunds wallet if declined)\n    const cbRes = await this.helpers.httpRequest({\n      method: 'POST',\n      url: callbackUrl,\n      headers: {\n        'Content-Type': 'application/json',\n        'X-TelAd-Secret': secret,\n      },\n      body: callbackPayload,\n      json: true,\n    });\n\n    results.push({\n      campaign_id: c.id,\n      telegram_ad_id: c.telegram_ad_id,\n      previous_status: c.status,\n      new_status: mappedStatus,\n      status_changed: c.status !== mappedStatus,\n      user_telegram_chat_id: c.user_telegram_chat_id || '',\n      wp_callback: cbRes,\n    });\n  } catch (err) {\n    results.push({ campaign_id: c.id, ok: false, error: err.message });\n  }\n}\n\nreturn results.map((r) => ({ json: r }));"
+      },
+      "id": "telad-sync-runner",
+      "name": "2. Sync Telegram Ads -> WordPress Callback",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [740, 300]
+    }
+  ],
+  "connections": {
+    "Every 15 Minutes": {
+      "main": [
+        [{ "node": "1. Config (WP URL, Secret & TG Token)", "type": "main", "index": 0 }]
+      ]
+    },
+    "1. Config (WP URL, Secret & TG Token)": {
+      "main": [
+        [{ "node": "2. Sync Telegram Ads -> WordPress Callback", "type": "main", "index": 0 }]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "meta": {
+    "templateCredsSetupCompleted": false
+  }
+}
