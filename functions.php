@@ -20,6 +20,8 @@ define( 'TELAD_URI', get_template_directory_uri() );
 require_once TELAD_DIR . '/inc/helpers.php';
 require_once TELAD_DIR . '/inc/database.php';
 require_once TELAD_DIR . '/inc/telegram-ads-api.php';
+require_once TELAD_DIR . '/inc/payments.php';
+require_once TELAD_DIR . '/inc/tickets.php';
 require_once TELAD_DIR . '/inc/ai-engine.php';
 require_once TELAD_DIR . '/inc/rest-api.php';
 require_once TELAD_DIR . '/inc/admin-panel.php';
@@ -65,11 +67,11 @@ add_action( 'after_switch_theme', 'telad_on_theme_activation' );
  * Also ensure tables & default options exist if theme was upgraded or copied directly.
  */
 function telad_ensure_installed() {
-    if ( get_option( 'telad_db_version' ) !== TELAD_VERSION ) {
+    if ( get_option( 'telad_db_version' ) !== TELAD_DB_VERSION ) {
         telad_install_tables();
         telad_seed_default_options();
         telad_maybe_create_dashboard_page();
-        update_option( 'telad_db_version', TELAD_VERSION );
+        update_option( 'telad_db_version', TELAD_DB_VERSION );
     }
 }
 add_action( 'init', 'telad_ensure_installed' );
@@ -124,7 +126,6 @@ function telad_is_dashboard_view() {
  * Enqueue frontend fonts, styles, and scripts.
  */
 function telad_enqueue_assets() {
-    // Vazirmatn Persian Font (Google Fonts + safe system fallback).
     wp_enqueue_style(
         'telad-vazirmatn',
         'https://fonts.googleapis.com/css2?family=Vazirmatn:wght@300;400;500;600;700;800&display=swap',
@@ -132,7 +133,6 @@ function telad_enqueue_assets() {
         null
     );
 
-    // Base Elementor-safe styles.
     wp_enqueue_style(
         'telad-base',
         TELAD_URI . '/assets/css/telad-base.css',
@@ -140,7 +140,6 @@ function telad_enqueue_assets() {
         TELAD_VERSION
     );
 
-    // Dashboard assets only where needed (or via shortcode).
     if ( telad_is_dashboard_view() ) {
         telad_enqueue_dashboard_assets();
     }
@@ -158,7 +157,6 @@ function telad_enqueue_dashboard_assets() {
         TELAD_VERSION
     );
 
-    // Optional Telegram Mini App WebApp SDK (lightweight, non-blocking).
     $settings = telad_get_settings();
     if ( ! empty( $settings['enable_mini_app'] ) ) {
         wp_enqueue_script(
@@ -190,6 +188,8 @@ function telad_enqueue_dashboard_assets() {
         );
     }
 
+    $lists = TelAd_Telegram_Ads_API::get_targeting_lists();
+
     wp_localize_script( 'telad-dashboard', 'TELAD_CONFIG', array(
         'restUrl'        => esc_url_raw( rest_url( 'telad/v1' ) ),
         'nonce'          => wp_create_nonce( 'wp_rest' ),
@@ -197,6 +197,7 @@ function telad_enqueue_dashboard_assets() {
         'adminUrl'       => admin_url( 'admin.php?page=telad-admin' ),
         'homeUrl'        => home_url( '/' ),
         'isLoggedIn'     => is_user_logged_in(),
+        'isAdmin'        => current_user_can( 'manage_options' ),
         'allowGuestDemo' => ! empty( $settings['allow_guest_demo'] ),
         'brandName'      => ! empty( $settings['brand_name'] ) ? $settings['brand_name'] : 'تل‌اد',
         'brandBadge'     => ! empty( $settings['brand_badge'] ) ? $settings['brand_badge'] : 'نسخه رسمی',
@@ -205,10 +206,34 @@ function telad_enqueue_dashboard_assets() {
         'user'           => $user_data,
         'plans'          => telad_get_speed_plans(),
         'paymentMethods' => telad_get_enabled_payment_methods(),
+        'cryptoAssets'   => array_map( function ( $a ) {
+            return array(
+                'id'          => $a['id'],
+                'label'       => $a['label'],
+                'network'     => $a['network'],
+                'method'      => $a['method'],
+                'address'     => $a['address'],
+                'precision'   => $a['precision'],
+                'usdRate'     => $a['usd_rate'],
+                'placeholder' => $a['placeholder'],
+            );
+        }, telad_crypto_assets() ),
+        'usdTomanRate'   => (float) ( $settings['usd_toman_rate'] ?? 294000 ),
+        'fxBuffer'       => (float) ( $settings['fx_buffer_percent'] ?? 3 ),
         'minBudget'      => (int) ( $settings['min_budget'] ?? 500000 ),
         'maxBudget'      => (int) ( $settings['max_budget'] ?? 500000000 ),
         'vatPercent'     => (float) ( $settings['vat_percent'] ?? 0 ),
         'aiModelsCount'  => count( telad_get_active_ai_models() ),
+        'placements'     => telad_placements(),
+        'buttons'        => telad_ad_buttons(),
+        'targeting'      => $lists,
+        'supportTelegram'=> (string) ( $settings['support_telegram'] ?? '' ),
+        'apiMode'        => TelAd_Telegram_Ads_API::get_mode(),
+        'uploadLimits'   => array(
+            'photo'         => 5 * 1024 * 1024,
+            'video'         => 20 * 1024 * 1024,
+            'website_photo' => 1 * 1024 * 1024,
+        ),
     ) );
 }
 
@@ -251,3 +276,48 @@ function telad_maybe_hide_admin_bar( $show ) {
     return $show;
 }
 add_filter( 'show_admin_bar', 'telad_maybe_hide_admin_bar' );
+
+/* ==================================================================
+ * WP-Cron: automatic Telegram Ads stats sync (via Relay or Live).
+ * ================================================================== */
+
+function telad_cron_sync_campaigns() {
+    if ( ! TelAd_Telegram_Ads_API::is_live() ) {
+        return;
+    }
+    $settings = telad_get_settings();
+    if ( empty( $settings['auto_sync_stats'] ) ) {
+        return;
+    }
+    TelAd_Telegram_Ads_API::sync_all_campaigns();
+}
+add_action( 'telad_sync_stats_event', 'telad_cron_sync_campaigns' );
+
+/**
+ * Register a 15-minute cron event (frequency = sync_interval minutes, min 5).
+ */
+function telad_schedule_cron() {
+    $settings = telad_get_settings();
+    $interval = max( 5, (int) ( $settings['sync_interval'] ?? 15 ) );
+
+    add_filter( 'cron_schedules', function ( $schedules ) use ( $interval ) {
+        $schedules['telad_sync'] = array(
+            'interval' => $interval * MINUTE_IN_SECONDS,
+            'display'  => 'TelAd — همگام‌سازی آمار تلگرام ادز',
+        );
+        return $schedules;
+    } );
+
+    if ( ! wp_next_scheduled( 'telad_sync_stats_event' ) ) {
+        wp_schedule_event( time() + 60, 'telad_sync', 'telad_sync_stats_event' );
+    }
+}
+add_action( 'init', 'telad_schedule_cron' );
+
+/**
+ * Clear cron on theme switch away.
+ */
+function telad_clear_cron() {
+    wp_clear_scheduled_hook( 'telad_sync_stats_event' );
+}
+add_action( 'switch_theme', 'telad_clear_cron' );

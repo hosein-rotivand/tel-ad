@@ -469,3 +469,323 @@
         grid-column: span 1;
     }
 }
+
+/* ============================================================
+   TelAd v1.0.0 — admin additions: site status, pills, mode cards,
+   relay block, campaigns media, deposit review, tickets
+   ============================================================ */
+
+.telad-admin-wrap .telad-adm-pill {
+    display: inline-flex;
+    align-items: center;
+    padding: 3px 10px;
+    border-radius: 999px;
+    font-size: 11.5px;
+    font-weight: 700;
+    white-space: nowrap;
+    line-height: 1.7;
+}
+
+.telad-admin-wrap .telad-adm-pill-green { background: #dcfce7; color: #15803d; }
+.telad-admin-wrap .telad-adm-pill-amber { background: #fef3c7; color: #b45309; }
+.telad-admin-wrap .telad-adm-pill-red { background: #fee2e2; color: #b91c1c; }
+.telad-admin-wrap .telad-adm-pill-muted { background: #f1f5f9; color: #475569; }
+
+.telad-admin-wrap .telad-adm-btn-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+}
+
+.telad-admin-wrap .telad-tab-count {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 20px;
+    height: 20px;
+    margin-right: 6px;
+    padding: 0 6px;
+    background: #ef4444;
+    color: #ffffff;
+    border-radius: 999px;
+    font-size: 10.5px;
+    font-weight: 700;
+    line-height: 1;
+}
+
+.telad-admin-wrap .telad-status-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
+    gap: 12px;
+    margin-top: 12px;
+}
+
+.telad-admin-wrap .telad-status-box {
+    padding: 14px 16px;
+    background: #f8fafc;
+    border: 1px solid #e2e8f0;
+    border-radius: 12px;
+}
+
+.telad-admin-wrap .telad-status-box h3 {
+    margin: 0 0 10px;
+    font-size: 13px;
+    font-weight: 800;
+    color: #0f172a;
+}
+
+.telad-admin-wrap .telad-status-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 7px 0;
+    border-bottom: 1px dashed #e2e8f0;
+    font-size: 12.5px;
+}
+
+.telad-admin-wrap .telad-status-row:last-child { border-bottom: none; }
+.telad-admin-wrap .telad-status-row > span:first-child { color: #64748b; font-weight: 600; }
+.telad-admin-wrap .telad-status-row strong { color: #0f172a; font-weight: 700; text-align: left; }
+.telad-admin-wrap .telad-status-row code {
+    font-size: 11px;
+    word-break: break-all;
+    background: #ffffff;
+    border: 1px solid #e2e8f0;
+    border-radius: 6px;
+    padding: 2px 7px;
+}
+
+.telad-admin-wrap .telad-mode-cards {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+    gap: 10px;
+    margin-top: 14px;
+}
+
+.telad-admin-wrap .telad-mode-card {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    padding: 14px;
+    background: #ffffff;
+    border: 1.5px solid #e2e8f0;
+    border-radius: 12px;
+    cursor: pointer;
+    transition: border-color .15s, box-shadow .15s, background .15s;
+}
+
+.telad-admin-wrap .telad-mode-card input { accent-color: #229ed9; margin: 0 0 4px; }
+.telad-admin-wrap .telad-mode-card strong { font-size: 13.5px; color: #0f172a; }
+.telad-admin-wrap .telad-mode-card span { font-size: 12px; color: #64748b; line-height: 1.8; }
+
+.telad-admin-wrap .telad-mode-card:hover { border-color: #7cc4e6; }
+
+.telad-admin-wrap .telad-mode-card.is-selected {
+    border-color: #229ed9;
+    background: #eff8fd;
+    box-shadow: 0 0 0 3px rgba(34, 158, 217, .12);
+}
+
+.telad-admin-wrap .telad-relay-steps {
+    margin: 10px 0 0;
+    padding: 0 18px 0 0;
+    font-size: 12.5px;
+    color: #334155;
+    line-height: 2.1;
+}
+
+.telad-admin-wrap .telad-camp-media {
+    display: block;
+    max-width: 96px;
+    max-height: 72px;
+    border-radius: 8px;
+    border: 1px solid #e2e8f0;
+    margin-bottom: 6px;
+    object-fit: cover;
+}
+
+.telad-admin-wrap .telad-camp-target-line {
+    margin: 2px 0 0;
+    font-size: 11.5px;
+    color: #64748b;
+    line-height: 1.8;
+    max-width: 260px;
+}
+
+.telad-admin-wrap .telad-decline-note {
+    margin: 6px 0 0;
+    padding: 7px 10px;
+    background: #fef2f2;
+    border: 1px solid #fecaca;
+    border-radius: 8px;
+    color: #991b1b;
+    font-size: 11.5px;
+    line-height: 1.7;
+    max-width: 280px;
+}
+
+/* Tickets */
+.telad-admin-wrap .telad-admin-tickets {
+    display: grid;
+    grid-template-columns: 360px minmax(0, 1fr);
+    gap: 16px;
+    align-items: start;
+}
+
+.telad-admin-wrap .telad-ticket-filters {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.telad-admin-wrap .telad-ticket-filters a {
+    padding: 4px 11px;
+    border-radius: 999px;
+    background: #f1f5f9;
+    color: #475569;
+    font-size: 11.5px;
+    font-weight: 600;
+    text-decoration: none;
+}
+
+.telad-admin-wrap .telad-ticket-filters a.is-active,
+.telad-admin-wrap .telad-ticket-filters a:hover {
+    background: #229ed9;
+    color: #ffffff;
+}
+
+.telad-admin-wrap .telad-ticket-items {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    max-height: 640px;
+    overflow-y: auto;
+}
+
+.telad-admin-wrap .telad-ticket-item {
+    display: block;
+    padding: 11px 12px;
+    background: #ffffff;
+    border: 1.5px solid #e2e8f0;
+    border-radius: 10px;
+    text-decoration: none;
+    color: inherit;
+}
+
+.telad-admin-wrap .telad-ticket-item:hover { border-color: #7cc4e6; }
+
+.telad-admin-wrap .telad-ticket-item.is-active {
+    border-color: #229ed9;
+    background: #eff8fd;
+}
+
+.telad-admin-wrap .telad-ticket-item.has-unread { box-shadow: inset -3px 0 0 #ef4444; }
+
+.telad-admin-wrap .telad-ticket-item-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 5px;
+}
+
+.telad-admin-wrap .telad-ticket-item-top strong { font-size: 13px; color: #0f172a; }
+
+.telad-admin-wrap .telad-ticket-item-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 3px 10px;
+    font-size: 11px;
+    color: #64748b;
+    margin-bottom: 4px;
+}
+
+.telad-admin-wrap .telad-ticket-item p {
+    margin: 0;
+    font-size: 12px;
+    color: #334155;
+    line-height: 1.8;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+}
+
+.telad-admin-wrap .telad-ticket-thread-card { min-height: 480px; }
+
+.telad-admin-wrap .telad-ticket-thread {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    max-height: 460px;
+    overflow-y: auto;
+    padding: 4px;
+    margin-bottom: 12px;
+}
+
+.telad-admin-wrap .telad-ticket-msg {
+    max-width: 84%;
+    padding: 10px 13px;
+    border-radius: 14px;
+    font-size: 13px;
+    line-height: 1.9;
+}
+
+.telad-admin-wrap .telad-ticket-msg.is-user {
+    align-self: flex-start;
+    background: #f8fafc;
+    border: 1px solid #e2e8f0;
+    border-top-left-radius: 4px;
+}
+
+.telad-admin-wrap .telad-ticket-msg.is-admin {
+    align-self: flex-end;
+    background: #eef2ff;
+    border: 1px solid #e0e7ff;
+    border-top-right-radius: 4px;
+}
+
+.telad-admin-wrap .telad-ticket-msg-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 4px;
+    font-size: 11px;
+    color: #64748b;
+}
+
+.telad-admin-wrap .telad-ticket-msg.is-admin .telad-ticket-msg-head strong { color: #4f46e5; }
+.telad-admin-wrap .telad-ticket-msg-body { color: #0f172a; word-break: break-word; }
+
+.telad-admin-wrap .telad-ticket-reply-form {
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+}
+
+.telad-admin-wrap .telad-ticket-reply-form textarea {
+    width: 100%;
+    padding: 10px 12px;
+    border: 1.5px solid #e2e8f0;
+    border-radius: 10px;
+    font-family: inherit;
+    font-size: 13px;
+    resize: vertical;
+}
+
+.telad-admin-wrap .telad-ticket-reply-form textarea:focus { outline: none; border-color: #229ed9; }
+
+/* WP dashboard widget */
+#telad_admin_widget .telad-widget-status {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin: 8px 0;
+}
+
+@media (max-width: 1100px) {
+    .telad-admin-wrap .telad-admin-tickets { grid-template-columns: 1fr; }
+}

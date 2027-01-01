@@ -127,14 +127,15 @@ function telad_default_settings() {
         'telegram_bot_username'  => '@telad_ir_bot',
         'support_telegram'       => '@telad_support',
         // Telegram Ads API & Treasury
-        'tg_api_mode'            => 'demo', // demo | n8n | live
+        'tg_api_mode'            => 'demo', // demo | relay | live
         'tg_api_token'           => '',
         'tg_account_currency'    => 'TON',
-        // n8n Bridge (Iran Host -> Foreign n8n Server -> Telegram Ads API)
-        'n8n_webhook_url'        => '',
-        'n8n_secret_token'       => '',
-        'n8n_sync_mode'          => 'sync', // sync | async
-        'n8n_timeout'            => 25,
+        // Foreign Relay Bridge (Iran Host -> Foreign PHP Relay -> Telegram Ads API)
+        'relay_url'              => '',
+        'relay_secret'           => '',
+        'relay_timeout'          => 40,
+        'auto_sync_stats'        => 1,
+        'sync_interval'          => 15,
         'ton_usd_rate'           => 0.68,
         'usd_toman_rate'         => 294000,
         'fx_buffer_percent'      => 3,
@@ -144,16 +145,16 @@ function telad_default_settings() {
         'min_budget'             => 500000,
         'max_budget'             => 500000000,
         'vat_percent'            => 0,
-        // Payment Gateways
-        'pay_shetab_enabled'     => 1,
-        'pay_shetab_gateway'     => 'zarinpal',
-        'pay_shetab_merchant'    => '',
-        'pay_shetab_sandbox'     => 1,
-        'pay_iban_enabled'       => 1,
-        'pay_iban_number'        => 'IR000000000000000000000000',
-        'pay_iban_owner'         => 'مجموعه تبلیغاتی تل‌اد',
-        'pay_crypto_enabled'     => 1,
-        'pay_crypto_wallet'      => '',
+        // Rial Payment Gateway (only gateway + merchant ID)
+        'pay_gateway_enabled'    => 1,
+        'pay_gateway'            => 'zarinpal',
+        'pay_merchant'           => '',
+        // Crypto (TON/Gram & USDT) wallets — option is shown to users only when an address is entered
+        'pay_crypto_enabled'          => 1,
+        'pay_crypto_ton_address'      => '',
+        'pay_crypto_usdt_trc20_address' => '',
+        'pay_crypto_usdt_ton_address' => '',
+        'usdt_usd_rate'          => 1.0,
         // AI System Prompts
         'ai_default_model_id'    => 'default-gpt4o-mini',
         'ai_prompt_ad_copy'      => "شما متخصص حرفه‌ای تبلیغات رسمی تلگرام (Telegram Ads) هستید. برای کانال یا ربات داده‌شده، دقیقاً ۳ متن تبلیغاتی فارسی کوتاه، جذاب و ۱۰۰٪ سازگار با قوانین تلگرام بنویسید.\nقوانین سخت‌گیرانه:\n- هر متن حداکثر ۱۵۵ کاراکتر (با احتساب فاصله) باشد.\n- بدون خط جدید (Enter)، بدون بولت‌پوینت، بدون کلمات فریبنده و بدون لینک کوتاه‌کننده.\n- خروجی را فقط به صورت آرایه JSON با کلیدهای text و score (عدد بین ۹۰ تا ۹۹) برگردانید.",
@@ -170,7 +171,16 @@ function telad_get_settings() {
     if ( ! is_array( $saved ) ) {
         $saved = array();
     }
-    return wp_parse_args( $saved, telad_default_settings() );
+    $settings = wp_parse_args( $saved, telad_default_settings() );
+
+    // Backward compatibility: migrate legacy gateway/merchant settings.
+    if ( empty( $settings['pay_merchant'] ) && ! empty( $saved['pay_shetab_merchant'] ) ) {
+        $settings['pay_merchant'] = $saved['pay_shetab_merchant'];
+    }
+    if ( empty( $saved['pay_gateway'] ) && ! empty( $saved['pay_shetab_gateway'] ) ) {
+        $settings['pay_gateway'] = $saved['pay_shetab_gateway'];
+    }
+    return $settings;
 }
 
 /**
@@ -309,38 +319,283 @@ function telad_get_ai_model_by_id( $model_id = '' ) {
 }
 
 /**
- * Get enabled payment methods for frontend display.
+ * Supported Iranian Rial payment gateways.
+ */
+function telad_gateways() {
+    return array(
+        'zarinpal' => array( 'label' => 'زرین‌پال (ZarinPal)', 'placeholder' => 'xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx' ),
+        'zibal'    => array( 'label' => 'زیبال (Zibal)', 'placeholder' => 'zibal' ),
+        'idpay'    => array( 'label' => 'آیدی‌پی (IDPay)', 'placeholder' => 'xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx' ),
+    );
+}
+
+/**
+ * Supported crypto assets (Gram/TON & USDT networks).
+ */
+function telad_crypto_assets() {
+    $s = telad_get_settings();
+    return array(
+        'TON' => array(
+            'id'          => 'TON',
+            'label'       => 'Gram (TON)',
+            'network'     => 'TON',
+            'method'      => 'crypto_ton',
+            'address'     => trim( (string) ( $s['pay_crypto_ton_address'] ?? '' ) ),
+            'usd_rate'    => max( 0.01, (float) ( $s['ton_usd_rate'] ?? 0.68 ) ),
+            'precision'   => 4,
+            'placeholder' => 'UQ... / EQ... / T...',
+        ),
+        'USDT_TRC20' => array(
+            'id'          => 'USDT_TRC20',
+            'label'       => 'USDT (شبکه TRC20)',
+            'network'     => 'TRON (TRC20)',
+            'method'      => 'crypto_usdt_trc20',
+            'address'     => trim( (string) ( $s['pay_crypto_usdt_trc20_address'] ?? '' ) ),
+            'usd_rate'    => max( 0.1, (float) ( $s['usdt_usd_rate'] ?? 1.0 ) ),
+            'precision'   => 2,
+            'placeholder' => 'T... (TRC20)',
+        ),
+        'USDT_TON' => array(
+            'id'          => 'USDT_TON',
+            'label'       => 'USDT (شبکه TON)',
+            'network'     => 'TON (Jetton)',
+            'method'      => 'crypto_usdt_ton',
+            'address'     => trim( (string) ( $s['pay_crypto_usdt_ton_address'] ?? '' ) ),
+            'usd_rate'    => max( 0.1, (float) ( $s['usdt_usd_rate'] ?? 1.0 ) ),
+            'precision'   => 2,
+            'placeholder' => 'UQ... / EQ...',
+        ),
+    );
+}
+
+/**
+ * Convert Toman amount to crypto asset amount (uses FX safety buffer).
+ */
+function telad_toman_to_crypto( $toman, $asset_id ) {
+    $s     = telad_get_settings();
+    $asset = telad_crypto_assets();
+    if ( empty( $asset[ $asset_id ] ) ) {
+        return 0;
+    }
+    $usd_toman = max( 1000, (float) ( $s['usd_toman_rate'] ?? 294000 ) );
+    $buffer    = 1 + ( max( 0, (float) ( $s['fx_buffer_percent'] ?? 3 ) ) / 100 );
+    $rate      = $asset[ $asset_id ]['usd_rate'] * $usd_toman * $buffer;
+    return round( ( (float) $toman ) / $rate, (int) $asset[ $asset_id ]['precision'] );
+}
+
+/**
+ * Get enabled payment methods for frontend display (Rial gateway + crypto wallets that have an address).
  */
 function telad_get_enabled_payment_methods() {
-    $s = telad_get_settings();
+    $s       = telad_get_settings();
     $methods = array();
 
-    if ( ! empty( $s['pay_shetab_enabled'] ) ) {
+    if ( ! empty( $s['pay_gateway_enabled'] ) ) {
+        $gws = telad_gateways();
+        $gw  = $s['pay_gateway'] ?? 'zarinpal';
         $methods[] = array(
-            'id'          => 'shetab',
-            'label'       => 'درگاه پرداخت ریالی (شتاب)',
+            'id'          => 'gateway',
+            'label'       => 'پرداخت ریالی با درگاه ' . ( $gws[ $gw ]['label'] ?? 'بانکی' ),
             'badge'       => 'پیشنهادی',
-            'description' => ! empty( $s['pay_shetab_sandbox'] ) ? 'حالت تست/شارژ آنی فعال است' : 'پرداخت آنلاین با کلیه کارت‌های عضو شتاب',
+            'description' => ! empty( $s['pay_merchant'] ) ? 'پرداخت امن آنلاین با کلیه کارت‌های عضو شتاب' : 'درگاه هنوز توسط مدیر تنظیم نشده است',
         );
     }
-    if ( ! empty( $s['pay_iban_enabled'] ) ) {
-        $methods[] = array(
-            'id'          => 'iban',
-            'label'       => 'واریز شناسه‌دار بانکی',
-            'badge'       => '',
-            'description' => 'شبا: ' . ( $s['pay_iban_number'] ?? '' ) . ' — ' . ( $s['pay_iban_owner'] ?? '' ),
-        );
-    }
+
     if ( ! empty( $s['pay_crypto_enabled'] ) ) {
-        $methods[] = array(
-            'id'          => 'crypto',
-            'label'       => 'پرداخت با تتر (USDT) / تون',
-            'badge'       => '',
-            'description' => ! empty( $s['pay_crypto_wallet'] ) ? 'آدرس کیف‌پول: ' . $s['pay_crypto_wallet'] : 'تسویه آنی با رمزارز TON یا USDT (شبکه TON/TRC20)',
-        );
+        foreach ( telad_crypto_assets() as $a ) {
+            if ( empty( $a['address'] ) ) {
+                continue;
+            }
+            $methods[] = array(
+                'id'          => $a['method'],
+                'label'       => 'پرداخت با ' . $a['label'],
+                'badge'       => '',
+                'description' => 'شبکه: ' . $a['network'] . ' — شارژ پس از تأیید تراکنش',
+                'asset'       => $a['id'],
+                'address'     => $a['address'],
+                'network'     => $a['network'],
+                'precision'   => $a['precision'],
+            );
+        }
     }
 
     return $methods;
+}
+
+/**
+ * Telegram Ads placements (official Telegram Ads API values).
+ */
+function telad_placements() {
+    return array(
+        'channel_post'  => array( 'label' => 'پست کانال‌ها', 'short' => 'کانال', 'desc' => 'نمایش تبلیغ بین پست‌های کانال‌های تلگرام (پربازده‌ترین جایگاه)', 'target' => 'channels', 'icon' => '📢' ),
+        'news_feed'     => array( 'label' => 'فید خبری تلگرام', 'short' => 'فید خبری', 'desc' => 'نمایش در فید اخبار و کانال‌های پیشنهادی کاربران بر اساس علایق', 'target' => 'users', 'icon' => '📰' ),
+        'bot_banner'    => array( 'label' => 'بنر ربات‌ها', 'short' => 'ربات', 'desc' => 'نمایش بنر تبلیغاتی درون چت ربات‌های تلگرام', 'target' => 'bots', 'icon' => '🤖' ),
+        'search_result' => array( 'label' => 'نتایج جستجو', 'short' => 'جستجو', 'desc' => 'نمایش با جستجوی کلمات کلیدی خاص در تلگرام', 'target' => 'search', 'icon' => '🔍' ),
+        'video_banner'  => array( 'label' => 'بنر ویدیویی', 'short' => 'ویدیو', 'desc' => 'نمایش بنر در پخش‌کننده ویدیوی تلگرام', 'target' => 'users', 'icon' => '🎬' ),
+    );
+}
+
+/**
+ * Telegram Ads CTA button types (for external links).
+ */
+function telad_ad_buttons() {
+    return array(
+        'open'          => 'باز کردن (پیش‌فرض)',
+        'subscribe'     => 'عضویت',
+        'view'          => 'مشاهده',
+        'read'          => 'خواندن',
+        'learn_more'    => 'بیشتر بدانید',
+        'download'      => 'دانلود',
+        'sign_up'       => 'ثبت‌نام',
+        'buy'           => 'خرید',
+        'order'         => 'سفارش',
+        'play'          => 'پخش',
+        'try'           => 'امتحان کنید',
+        'leave_request' => 'ارسال درخواست',
+    );
+}
+
+/**
+ * Campaign status labels (Persian).
+ */
+function telad_status_labels() {
+    return array(
+        'active'     => 'در حال اجرا',
+        'in_review'  => 'در صف بررسی تلگرام',
+        'paused'     => 'متوقف شده',
+        'declined'   => 'رد شده',
+        'completed'  => 'تکمیل شده',
+    );
+}
+
+/**
+ * Ticket status labels (Persian).
+ */
+function telad_ticket_status_labels() {
+    return array(
+        'open'     => 'باز',
+        'answered' => 'پاسخ داده شده',
+        'pending'  => 'در انتظار پاسخ مدیر',
+        'closed'   => 'بسته شده',
+    );
+}
+
+/**
+ * Jalali (Shamsi) to Gregorian conversion.
+ */
+function telad_jalali_to_gregorian( $jy, $jm, $jd ) {
+    $jy2   = (int) $jy;
+    $jm    = (int) $jm;
+    $jd    = (int) $jd;
+    $jy2  += 1595;
+    $days  = -355668 + ( 365 * $jy2 ) + ( (int) ( $jy2 / 33 ) ) * 8 + ( (int) ( ( $jy2 % 33 + 3 ) / 4 ) ) + $jd + ( ( $jm < 7 ) ? ( $jm - 1 ) * 31 : ( ( $jm - 7 ) * 30 + 186 ) );
+    $gy    = 400 * ( (int) ( $days / 146097 ) );
+    $days %= 146097;
+    if ( $days > 36524 ) {
+        $days--;
+        $gy   += 100 * ( (int) ( $days / 36524 ) );
+        $days %= 36524;
+        if ( $days >= 365 ) {
+            $days++;
+        }
+    }
+    $gy   += 4 * ( (int) ( $days / 1461 ) );
+    $days %= 1461;
+    if ( $days > 365 ) {
+        $gy  += (int) ( ( $days - 1 ) / 365 );
+        $days = ( $days - 1 ) % 365;
+    }
+    $gd    = $days + 1;
+    $sal_a = array( 0, 31, ( ( $gy % 4 === 0 && $gy % 100 !== 0 ) || ( $gy % 400 === 0 ) ) ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31 );
+    $gm    = 1;
+    while ( $gm < 13 && $gd > $sal_a[ $gm ] ) {
+        $gd -= $sal_a[ $gm ];
+        $gm++;
+    }
+    return array( (int) $gy, (int) $gm, (int) $gd );
+}
+
+/**
+ * Parse "1405/10/12" + hour/minute (Tehran time, UTC+03:30) to Unix timestamp. Returns 0 if invalid.
+ */
+function telad_parse_jalali_datetime( $jalali_date, $hour = 0, $minute = 0 ) {
+    if ( empty( $jalali_date ) ) {
+        return 0;
+    }
+    $jalali_date = str_replace( array( '۰', '۱', '۲', '۳', '۴', '۵', '۶', '۷', '۸', '۹' ), array( '0', '1', '2', '3', '4', '5', '6', '7', '8', '9' ), (string) $jalali_date );
+    $parts = preg_split( '#[/\-]#', trim( $jalali_date ) );
+    if ( count( $parts ) !== 3 ) {
+        return 0;
+    }
+    list( $jy, $jm, $jd ) = array_map( 'intval', $parts );
+    if ( $jy < 1390 || $jy > 1450 || $jm < 1 || $jm > 12 || $jd < 1 || $jd > 31 ) {
+        return 0;
+    }
+    list( $gy, $gm, $gd ) = telad_jalali_to_gregorian( $jy, $jm, $jd );
+    $hour   = max( 0, min( 23, (int) $hour ) );
+    $minute = max( 0, min( 59, (int) $minute ) );
+    // Tehran is UTC+03:30 (no DST since 2022).
+    return (int) ( gmmktime( $hour, $minute, 0, $gm, $gd, $gy ) - 12600 );
+}
+
+/**
+ * Convert MySQL datetime (site timezone) to Jalali date + time (Tehran).
+ */
+function telad_format_jalali_datetime( $datetime ) {
+    if ( empty( $datetime ) ) {
+        return '';
+    }
+    $ts = strtotime( $datetime );
+    if ( ! $ts ) {
+        return '';
+    }
+    $ts = $ts + 12600; // convert site time (UTC+3:30 assumed) to Jalali safely
+    list( $jy, $jm, $jd ) = telad_gregorian_to_jalali( (int) gmdate( 'Y', $ts ), (int) gmdate( 'n', $ts ), (int) gmdate( 'j', $ts ) );
+    $months = array( '', 'فروردین', 'اردیبهشت', 'خرداد', 'تیر', 'مرداد', 'شهریور', 'مهر', 'آبان', 'آذر', 'دی', 'بهمن', 'اسفند' );
+    return telad_fa_digits( $jd . ' ' . $months[ $jm ] . ' ' . $jy . ' - ساعت ' . gmdate( 'H:i', $ts ) );
+}
+
+/**
+ * Validate uploaded ad media (photo / video / website photo) per Telegram Ads API rules.
+ */
+function telad_validate_ad_media( $tmp_file, $kind ) {
+    $max_map = array( 'photo' => 5 * 1024 * 1024, 'video' => 20 * 1024 * 1024, 'website_photo' => 1 * 1024 * 1024 );
+    $max     = $max_map[ $kind ] ?? ( 5 * 1024 * 1024 );
+
+    if ( ! is_file( $tmp_file ) ) {
+        return array( 'ok' => false, 'error' => 'فایل آپلود شده پیدا نشد.' );
+    }
+    if ( filesize( $tmp_file ) > $max ) {
+        return array( 'ok' => false, 'error' => 'حجم فایل بیش از حد مجاز (' . telad_fa_digits( round( $max / 1024 / 1024 ) ) . ' مگابایت) است.' );
+    }
+
+    if ( $kind === 'video' ) {
+        return array( 'ok' => true, 'mime' => 'video/mp4' );
+    }
+
+    $info = @getimagesize( $tmp_file );
+    if ( ! $info || ! in_array( $info[2], array( IMAGETYPE_JPEG, IMAGETYPE_PNG ), true ) ) {
+        return array( 'ok' => false, 'error' => 'تصویر باید در قالب JPEG یا PNG باشد.' );
+    }
+
+    $w = (int) $info[0];
+    $h = (int) $info[1];
+
+    if ( $kind === 'website_photo' ) {
+        if ( $w < 150 || $h < 150 ) {
+            return array( 'ok' => false, 'error' => 'تصویر وب‌سایت باید حداقل ۱۵۰×۱۵۰ پیکسل باشد.' );
+        }
+    } else {
+        if ( $w < 640 ) {
+            return array( 'ok' => false, 'error' => 'عرض تصویر تبلیغ باید حداقل ۶۴۰ پیکسل باشد.' );
+        }
+        $ratio = $w / max( 1, $h );
+        if ( abs( $ratio - ( 16 / 9 ) ) > 0.05 ) {
+            return array( 'ok' => false, 'error' => 'نسبت تصویر تبلیغ باید ۱۶:۹ باشد (مثلاً ۱۲۸۰×۷۲۰).' );
+        }
+    }
+
+    return array( 'ok' => true, 'mime' => $info['mime'], 'width' => $w, 'height' => $h );
 }
 
 /**

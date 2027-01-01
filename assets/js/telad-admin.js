@@ -9,6 +9,30 @@
         'DeepSeek': 'https://api.deepseek.com/v1',
     };
 
+    function escapeHtml(str) {
+        return String(str || '').replace(/[&<>"']/g, function (m) {
+            return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[m];
+        });
+    }
+
+    function faDigits(v) {
+        return String(v ?? '').replace(/\d/g, (d) => '۰۱۲۳۴۵۶۷۸۹'[Number(d)]);
+    }
+
+    async function adminApi(path, body) {
+        const resp = await fetch(TELAD_ADMIN.restUrl + path, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'X-WP-Nonce': TELAD_ADMIN.nonce,
+            },
+            body: JSON.stringify(body || {}),
+        });
+        const data = await resp.json().catch(() => ({ ok: false, error: 'پاسخ نامعتبر از سرور' }));
+        return data;
+    }
+
+    /* ================= AI Model Cards ================= */
     function bindModelCard(card) {
         const providerSelect = card.querySelector('.telad-provider-preset');
         const baseUrlInput = card.querySelector('.js-base-url');
@@ -53,15 +77,7 @@
                 resultEl.innerHTML = '<div class="telad-adm-muted">در حال ارسال درخواست آزمایشی به مدل...</div>';
 
                 try {
-                    const resp = await fetch(TELAD_ADMIN.restUrl + '/admin/test-ai', {
-                        method: 'POST',
-                        headers: {
-                            'Content-Type': 'application/json',
-                            'X-WP-Nonce': TELAD_ADMIN.nonce,
-                        },
-                        body: JSON.stringify({ base_url: baseUrl, model_id: modelId, api_key: apiKey, temperature }),
-                    });
-                    const data = await resp.json();
+                    const data = await adminApi('/admin/test-ai', { base_url: baseUrl, model_id: modelId, api_key: apiKey, temperature });
                     if (data.ok) {
                         resultEl.innerHTML = `<div class="telad-test-ok"><strong>اتصال موفق (${data.latency_ms}ms):</strong> ${escapeHtml(data.reply)}</div>`;
                     } else {
@@ -77,16 +93,8 @@
         }
     }
 
-    function escapeHtml(str) {
-        return String(str || '').replace(/[&<>"']/g, function (m) {
-            return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[m];
-        });
-    }
-
-    // Bind existing Custom AI model cards
     document.querySelectorAll('.telad-ai-model-card').forEach(bindModelCard);
 
-    // Add new Custom AI Model dynamically
     const addModelBtn = document.getElementById('telad-add-ai-model');
     const modelsList = document.getElementById('telad-ai-models-list');
     if (addModelBtn && modelsList) {
@@ -114,7 +122,7 @@
                 <div class="telad-adm-fields-3">
                     <div class="telad-field">
                         <label>نام نمایشی مدل</label>
-                        <input type="text" name="ai_models[${idx}][label]" placeholder="مثلاً: DeepSeek V3 / Claude 3.5" required>
+                        <input type="text" name="ai_models[${idx}][label]" placeholder="مثلاً: DeepSeek V3 / Gemini Flash" required>
                     </div>
                     <div class="telad-field">
                         <label>پیش‌تنظیم سریع سرویس‌دهنده</label>
@@ -162,48 +170,19 @@
         });
     }
 
-    // Live Telegram Ads API connection test button
-    const testTgBtn = document.getElementById('telad-test-tg-btn');
-    const tgTokenInput = document.getElementById('telad-tg-token-input');
-    const tgResultEl = document.getElementById('telad-tg-test-result');
-
-    if (testTgBtn && tgTokenInput && tgResultEl) {
-        testTgBtn.addEventListener('click', async function () {
-            const token = tgTokenInput.value.trim();
-            if (!token) {
-                tgResultEl.innerHTML = '<div class="telad-test-err">لطفاً ابتدا کلید API تلگرام ادز را وارد کنید.</div>';
-                return;
-            }
-            testTgBtn.disabled = true;
-            testTgBtn.textContent = 'در حال بررسی...';
-            try {
-                const resp = await fetch(TELAD_ADMIN.restUrl + '/admin/test-telegram', {
-                    method: 'POST',
-                    headers: {
-                        'Content-Type': 'application/json',
-                        'X-WP-Nonce': TELAD_ADMIN.nonce,
-                    },
-                    body: JSON.stringify({ token }),
-                });
-                const data = await resp.json();
-                if (data.ok) {
-                    const acc = data.account || {};
-                    tgResultEl.innerHTML = `<div class="telad-test-ok"><strong>اتصال به promoteapi.telegram.org برقرار شد!</strong> شناسه اکانت: ${escapeHtml(acc.account_id || 'تأیید شده')} | واحد ارز: ${escapeHtml(acc.currency || 'TON')}</div>`;
-                } else {
-                    tgResultEl.innerHTML = `<div class="telad-test-err"><strong>خطا:</strong> ${escapeHtml(data.error || 'کلید نامعتبر است')}</div>`;
-                }
-            } catch (err) {
-                tgResultEl.innerHTML = `<div class="telad-test-err">خطای ارتباط: ${escapeHtml(err.message)}</div>`;
-            } finally {
-                testTgBtn.disabled = false;
-                testTgBtn.textContent = 'تست اتصال API تلگرام';
-            }
+    /* ================= Telegram mode cards ================= */
+    document.querySelectorAll('.telad-mode-card input[type=radio]').forEach((radio) => {
+        radio.addEventListener('change', () => {
+            document.querySelectorAll('.telad-mode-card').forEach((c) => {
+                const inp = c.querySelector('input[type=radio]');
+                c.classList.toggle('is-selected', !!(inp && inp.checked));
+            });
         });
-    }
+    });
 
-    // Generate random strong secret token for n8n bridge
+    /* ================= Relay: generate secret ================= */
     const genSecretBtn = document.getElementById('telad-gen-secret-btn');
-    const secretInput = document.getElementById('telad-n8n-secret-input');
+    const secretInput = document.getElementById('telad-relay-secret-input');
     if (genSecretBtn && secretInput) {
         genSecretBtn.addEventListener('click', function () {
             const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
@@ -221,8 +200,146 @@
         });
     }
 
-    // Copy-to-clipboard buttons for n8n callback URLs
-    document.querySelectorAll('.telad-copy-btn').forEach(function (btn) {
+    /* ================= Relay: live test ================= */
+    const relayUrlInput = document.getElementById('telad-relay-url-input');
+    const relayResultEl = document.getElementById('telad-relay-test-result') || document.getElementById('telad-status-test-result');
+
+    async function runRelayTest(btn, resultEl, doneLabel) {
+        const url = (relayUrlInput ? relayUrlInput.value.trim() : '') || '';
+        const secret = secretInput ? secretInput.value.trim() : '';
+        if (!url) {
+            resultEl.innerHTML = '<div class="telad-test-err">لطفاً ابتدا آدرس فایل Relay روی سرور خارج را وارد و فرم را ذخیره کنید.</div>';
+            return;
+        }
+        btn.disabled = true;
+        const prev = btn.textContent;
+        btn.textContent = 'در حال تست...';
+        resultEl.innerHTML = '<div class="telad-adm-muted">در حال ارسال پینگ امن به سرور خارج (Relay)...</div>';
+        try {
+            const data = await adminApi('/admin/test-relay', { relay_url: url, relay_secret: secret });
+            if (data.ok) {
+                const r = data.relay || {};
+                const acc = r.telegram || null;
+                let html = `<div class="telad-test-ok"><strong>✓ سرور خارج (Relay v${escapeHtml(r.version || '?')} — PHP ${escapeHtml(r.php_version || '?')}) در ${faDigits(r.latency_ms || 0)} میلی‌ثانیه پاسخ داد.</strong>`;
+                if (r.telegram_ok && acc) {
+                    html += `<br>✓ اتصال به Telegram Ads API برقرار است — اکانت: <strong>${escapeHtml(acc.title || '')}</strong> (<code dir="ltr">${escapeHtml(acc.account_id || '')}</code>) | واحد: ${escapeHtml(acc.currency || 'TON')} | موجودی: <strong dir="ltr">${faDigits(Number(acc.remaining_budget || 0).toFixed(2))}</strong>`;
+                } else {
+                    html += `<br>⚠ Relay آنلاین است اما اتصال به تلگرام ناموفق: ${escapeHtml(r.telegram_error || 'توکن تنظیم نشده')}`;
+                }
+                html += '</div>';
+                resultEl.innerHTML = html;
+            } else {
+                resultEl.innerHTML = `<div class="telad-test-err"><strong>خطای Relay:</strong> ${escapeHtml(data.error || 'پاسخ نامعتبر')}</div>`;
+            }
+        } catch (err) {
+            resultEl.innerHTML = `<div class="telad-test-err">خطای شبکه: ${escapeHtml(err.message)}</div>`;
+        } finally {
+            btn.disabled = false;
+            btn.textContent = doneLabel || prev;
+        }
+    }
+
+    const testRelayBtn = document.getElementById('telad-test-relay-btn');
+    if (testRelayBtn && relayResultEl) {
+        testRelayBtn.addEventListener('click', () => runRelayTest(testRelayBtn, relayResultEl, 'تست اتصال زنده Relay'));
+    }
+    const testRelayNowBtn = document.getElementById('telad-test-relay-now');
+    if (testRelayNowBtn) {
+        testRelayNowBtn.addEventListener('click', () => {
+            const el = document.getElementById('telad-status-test-result');
+            if (el) runRelayTest(testRelayNowBtn, el, 'تست اتصال Relay');
+        });
+    }
+
+    /* ================= Relay: update token ================= */
+    const updateTokenBtn = document.getElementById('telad-relay-update-token-btn');
+    const newTokenInput = document.getElementById('telad-relay-new-token');
+    const tokenResultEl = document.getElementById('telad-relay-token-result');
+    if (updateTokenBtn && newTokenInput && tokenResultEl) {
+        updateTokenBtn.addEventListener('click', async () => {
+            const token = newTokenInput.value.trim();
+            const url = relayUrlInput ? relayUrlInput.value.trim() : '';
+            const secret = secretInput ? secretInput.value.trim() : '';
+            if (!token || !url) {
+                tokenResultEl.innerHTML = '<div class="telad-test-err">آدرس Relay، کلید امنیتی و توکن جدید الزامی است.</div>';
+                return;
+            }
+            updateTokenBtn.disabled = true;
+            tokenResultEl.innerHTML = '<div class="telad-adm-muted">در حال ارسال امن توکن به Relay...</div>';
+            try {
+                const data = await adminApi('/admin/relay-token', { relay_url: url, relay_secret: secret, token });
+                if (data.ok) {
+                    tokenResultEl.innerHTML = '<div class="telad-test-ok"><strong>✓ توکن جدید با موفقیت روی سرور خارج (Relay) رمزنگاری و جایگزین شد.</strong></div>';
+                    newTokenInput.value = '';
+                } else {
+                    tokenResultEl.innerHTML = `<div class="telad-test-err"><strong>خطا:</strong> ${escapeHtml(data.error || 'ناموفق')}</div>`;
+                }
+            } catch (err) {
+                tokenResultEl.innerHTML = `<div class="telad-test-err">خطای شبکه: ${escapeHtml(err.message)}</div>`;
+            } finally {
+                updateTokenBtn.disabled = false;
+            }
+        });
+    }
+
+    /* ================= Live direct Telegram test ================= */
+    const testTgBtn = document.getElementById('telad-test-tg-btn');
+    const tgTokenInput = document.getElementById('telad-tg-token-input');
+    const tgResultEl = document.getElementById('telad-tg-test-result');
+    if (testTgBtn && tgTokenInput && tgResultEl) {
+        testTgBtn.addEventListener('click', async function () {
+            const token = tgTokenInput.value.trim();
+            if (!token) {
+                tgResultEl.innerHTML = '<div class="telad-test-err">لطفاً کلید API تلگرام ادز را وارد کنید.</div>';
+                return;
+            }
+            testTgBtn.disabled = true;
+            testTgBtn.textContent = 'در حال بررسی...';
+            try {
+                const data = await adminApi('/admin/test-telegram', { token });
+                if (data.ok) {
+                    const acc = data.account || {};
+                    tgResultEl.innerHTML = `<div class="telad-test-ok"><strong>✓ اتصال مستقیم برقرار شد!</strong> اکانت: ${escapeHtml(acc.title || '')} (<code dir="ltr">${escapeHtml(acc.account_id || '')}</code>) | واحد: ${escapeHtml(acc.currency || 'TON')}</div>`;
+                } else {
+                    tgResultEl.innerHTML = `<div class="telad-test-err"><strong>خطا:</strong> ${escapeHtml(data.error || 'کلید نامعتبر است')} — اگر هاست شما داخل ایران است، از «پل سرور خارج» استفاده کنید.</div>`;
+                }
+            } catch (err) {
+                tgResultEl.innerHTML = `<div class="telad-test-err">خطای ارتباط: ${escapeHtml(err.message)}</div>`;
+            } finally {
+                testTgBtn.disabled = false;
+                testTgBtn.textContent = 'تست مستقیم';
+            }
+        });
+    }
+
+    /* ================= Manual stats sync ================= */
+    const syncNowBtn = document.getElementById('telad-sync-now');
+    if (syncNowBtn) {
+        syncNowBtn.addEventListener('click', async () => {
+            const el = document.getElementById('telad-status-test-result');
+            syncNowBtn.disabled = true;
+            const prev = syncNowBtn.textContent;
+            syncNowBtn.textContent = 'در حال همگام‌سازی...';
+            try {
+                const data = await adminApi('/admin/sync-now', {});
+                const r = data.result || {};
+                if (el) {
+                    el.innerHTML = Number(r.synced)
+                        ? `<div class="telad-test-ok">✓ ${faDigits(r.synced)} از ${faDigits(r.total || r.synced)} کمپین با Telegram Ads همگام‌سازی شد.</div>`
+                        : '<div class="telad-adm-muted">حالت فعلی «دمو» است یا کمپین فعالی برای همگام‌سازی وجود ندارد.</div>';
+                }
+                setTimeout(() => window.location.reload(), 1400);
+            } catch (err) {
+                if (el) el.innerHTML = `<div class="telad-test-err">خطای شبکه: ${escapeHtml(err.message)}</div>`;
+            } finally {
+                syncNowBtn.disabled = false;
+                syncNowBtn.textContent = prev;
+            }
+        });
+    }
+
+    /* ================= Copy buttons ================= */
+    document.querySelectorAll('.telad-copy-btn, [data-copy]').forEach(function (btn) {
         btn.addEventListener('click', async function () {
             const val = btn.getAttribute('data-copy') || '';
             if (!val) return;
@@ -232,49 +349,8 @@
                 btn.textContent = 'کپی شد!';
                 setTimeout(() => { btn.textContent = prev; }, 1600);
             } catch (e) {
-                window.prompt('آدرس را کپی کنید:', val);
+                window.prompt('مقدار را کپی کنید:', val);
             }
         });
     });
-
-    // Live n8n Webhook Bridge test button
-    const testN8nBtn = document.getElementById('telad-test-n8n-btn');
-    const n8nUrlInput = document.getElementById('telad-n8n-url-input');
-    const n8nResultEl = document.getElementById('telad-n8n-test-result');
-    if (testN8nBtn && n8nUrlInput && n8nResultEl) {
-        testN8nBtn.addEventListener('click', async function () {
-            const webhookUrl = n8nUrlInput.value.trim();
-            const secret = secretInput ? secretInput.value.trim() : '';
-            if (!webhookUrl) {
-                n8nResultEl.innerHTML = '<div class="telad-test-err">لطفاً ابتدا آدرس Webhook سرور n8n را وارد کنید.</div>';
-                return;
-            }
-            testN8nBtn.disabled = true;
-            testN8nBtn.textContent = 'در حال ارسال پینگ به n8n...';
-            n8nResultEl.innerHTML = '<div class="telad-adm-muted">در حال تست اتصال به سرور n8n...</div>';
-            try {
-                const resp = await fetch(TELAD_ADMIN.restUrl + '/admin/test-n8n', {
-                    method: 'POST',
-                    headers: {
-                        'Content-Type': 'application/json',
-                        'X-WP-Nonce': TELAD_ADMIN.nonce,
-                    },
-                    body: JSON.stringify({ webhook_url: webhookUrl, secret }),
-                });
-                const data = await resp.json();
-                if (data.ok) {
-                    const r = data.response || {};
-                    const acc = r.account ? ` | اکانت تلگرام: ${escapeHtml(r.account.account_id || 'متصل')} (${escapeHtml(r.account.currency || 'TON')})` : '';
-                    n8nResultEl.innerHTML = `<div class="telad-test-ok"><strong>اتصال به پل n8n با موفقیت برقرار شد (${data.latency_ms}ms)!</strong>${acc}</div>`;
-                } else {
-                    n8nResultEl.innerHTML = `<div class="telad-test-err"><strong>خطای اتصال به n8n:</strong> ${escapeHtml(data.error || 'پاسخ نامعتبر')}</div>`;
-                }
-            } catch (err) {
-                n8nResultEl.innerHTML = `<div class="telad-test-err">خطای شبکه: ${escapeHtml(err.message)}</div>`;
-            } finally {
-                testN8nBtn.disabled = false;
-                testN8nBtn.textContent = 'تست اتصال زنده به n8n';
-            }
-        });
-    }
 })();

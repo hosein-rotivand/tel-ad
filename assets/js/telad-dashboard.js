@@ -6,7 +6,7 @@
         return;
     }
 
-    // Telegram Mini App WebApp SDK handshake (automatic when opened inside Telegram)
+    // Telegram Mini App SDK handshake
     if (window.Telegram && window.Telegram.WebApp) {
         try {
             window.Telegram.WebApp.ready();
@@ -14,7 +14,11 @@
         } catch (e) {}
     }
 
-    // ---------- Application State ----------
+    const CFG = TELAD_CONFIG;
+    const PLACEMENTS = CFG.placements || {};
+    const TARGETING_LISTS = CFG.targeting || { languages: [], topics: [], countries: [] };
+
+    // ---------- State ----------
     const state = {
         activeTab: root.dataset.initialTab || 'dashboard',
         createMode: 'manual',
@@ -23,16 +27,34 @@
         allCampFilter: 'all',
         allCampSearch: '',
         txFilter: 'all',
+        ordersFilter: 'all',
         chBankCat: 'all',
         chBankSearch: '',
-        manualChannels: ['@varzesh3', '@digiato', '@tech_iran'],
-        manualPlanSlug: (TELAD_CONFIG.plans.find((p) => p.recommended) || TELAD_CONFIG.plans[0]).slug,
-        walletMethod: (TELAD_CONFIG.paymentMethods[0] || { id: 'shetab' }).id,
+        placement: 'channel_post',
+        promoteType: 'channel',
+        mediaKind: 'photo',
+        media: { kind: '', url: '', tgId: '', name: '', uploading: false, previewUrl: '' },
+        target: {
+            mode: 'channels', // channels placement: channels | topics | language
+            channels: ['@varzesh3', '@digiato', '@tech_iran'],
+            exclude_channels: [],
+            topics: [],
+            languages: ['fa'],
+            countries: ['IR'],
+            device: '',
+            audience_channels: [],
+            bots: [],
+            search_queries: [],
+        },
+        manualPlanSlug: (CFG.plans.find((p) => p.recommended) || CFG.plans[0]).slug,
+        walletMethod: (CFG.paymentMethods[0] || { id: 'gateway' }).id,
         aiVariants: [],
         aiSelectedVariantIdx: 0,
         aiChannels: [],
         aiSelectedHandles: new Set(),
         aiModelLabel: 'هوش مصنوعی تل‌اد',
+        tickets: [],
+        activeTicketId: null,
         data: {
             is_demo: false,
             wallet: { balance: 0, total_deposited: 0, total_spent: 0 },
@@ -46,7 +68,7 @@
         },
     };
 
-    // ---------- Formatting Helpers ----------
+    // ---------- Helpers ----------
     const FA_DIGITS = ['۰', '۱', '۲', '۳', '۴', '۵', '۶', '۷', '۸', '۹'];
     function toFa(val) {
         return String(val ?? '').replace(/\d/g, (d) => FA_DIGITS[Number(d)]);
@@ -73,6 +95,10 @@
     function esc(s) {
         return String(s ?? '').replace(/[&<>"']/g, (m) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
     }
+    function fileSize(bytes) {
+        const mb = bytes / 1024 / 1024;
+        return toFa(mb >= 1 ? mb.toFixed(1) : (bytes / 1024).toFixed(0)) + (mb >= 1 ? ' MB' : ' KB');
+    }
 
     function toast(msg, type = 'info') {
         const stack = document.getElementById('telad-toast-stack');
@@ -81,30 +107,29 @@
         el.className = 'telad-toast ' + (type === 'success' ? 'is-success' : type === 'error' ? 'is-error' : '');
         el.textContent = msg;
         stack.appendChild(el);
-        setTimeout(() => el.remove(), 4200);
+        setTimeout(() => el.remove(), 4600);
     }
 
     async function api(path, options = {}) {
-        const resp = await fetch(TELAD_CONFIG.restUrl + path, {
+        const resp = await fetch(CFG.restUrl + path, {
             method: options.method || 'GET',
             headers: {
                 'Content-Type': 'application/json',
-                'X-WP-Nonce': TELAD_CONFIG.nonce,
+                'X-WP-Nonce': CFG.nonce,
             },
             body: options.body ? JSON.stringify(options.body) : undefined,
         });
-        const json = await resp.json();
+        const json = await resp.json().catch(() => ({ message: 'پاسخ نامعتبر از سرور' }));
         if (!resp.ok) {
             throw new Error(json.message || 'خطایی در ارتباط با سرور رخ داد.');
         }
         return json;
     }
 
-    // ---------- Modal Helpers ----------
+    // ---------- Modal ----------
     const modalBackdrop = document.getElementById('telad-modal-backdrop');
     const modalTitle = document.getElementById('telad-modal-title');
     const modalBody = document.getElementById('telad-modal-body');
-
     function openModal(title, html) {
         modalTitle.textContent = title;
         modalBody.innerHTML = html;
@@ -124,41 +149,41 @@
         root.querySelectorAll('.telad-view').forEach((v) => v.classList.toggle('is-active', v.dataset.view === tab));
         root.querySelectorAll('.telad-nav-item, .telad-mnav-item').forEach((b) => b.classList.toggle('is-active', b.dataset.tab === tab));
         window.scrollTo({ top: 0, behavior: 'smooth' });
-        if (tab === 'dashboard') {
-            renderAreaChart();
-        }
+        if (tab === 'dashboard') renderAreaChart();
+        if (tab === 'orders') renderOrders();
     }
-
     root.querySelectorAll('.telad-nav-item, .telad-mnav-item, .js-nav-trigger').forEach((btn) => {
         btn.addEventListener('click', () => {
             if (btn.dataset.tab) switchTab(btn.dataset.tab);
         });
     });
 
-    // ---------- Load Dashboard Bootstrap Data ----------
+    // ---------- Load data ----------
     async function loadDashboard() {
         try {
             const payload = await api('/dashboard');
             state.data = payload;
+            state.tickets = payload.tickets || [];
 
             const demoBanner = document.getElementById('telad-demo-banner');
-            if (demoBanner) {
-                demoBanner.style.display = payload.is_demo ? 'flex' : 'none';
-            }
+            if (demoBanner) demoBanner.style.display = payload.is_demo ? 'flex' : 'none';
 
             syncWalletTexts();
             renderKPIs();
             renderAreaChart();
             renderCampaignTables();
             renderTransactionsTable();
+            renderOrders();
             renderChannelBank();
             renderAIModelsDropdown();
             populateUserSettings();
+            renderTicketList();
+            updateCryptoAmounts();
 
-            // Pre-populate AI mode once with smart initial sample matching mockup
-            if (state.aiVariants.length === 0) {
-                triggerAIGeneration(true);
-            }
+            const sendMode = document.getElementById('summary-send-mode');
+            if (sendMode) sendMode.textContent = payload.mode && payload.mode !== 'demo' ? 'ثبت خودکار با API' : 'ثبت آزمایشی (دمو)';
+
+            if (state.aiVariants.length === 0) triggerAIGeneration(true);
         } catch (err) {
             toast(err.message, 'error');
         }
@@ -176,7 +201,6 @@
         const elVT = document.getElementById('kpi-views-trend');
         const elConv = document.getElementById('kpi-conversions');
         const elCT = document.getElementById('kpi-conversions-trend');
-
         if (elAct) elAct.textContent = toFa(k.active_campaigns || 0) + ' کمپین';
         if (elViews) elViews.textContent = fmtNum(k.weekly_views || 0);
         if (elVT) elVT.textContent = k.views_trend || '۰٪';
@@ -184,11 +208,10 @@
         if (elCT) elCT.textContent = k.conversions_trend || '۰٪';
     }
 
-    // ---------- Interactive Smooth SVG Area Chart ----------
+    // ---------- Chart ----------
     function renderAreaChart() {
         const container = document.getElementById('telad-chart-container');
         if (!container) return;
-
         const chart = state.data.chart || { labels: [], views: [], spend: [] };
         const values = state.chartMetric === 'spend' ? (chart.spend || []) : (chart.views || []);
         const labels = chart.labels || [];
@@ -196,35 +219,22 @@
             container.innerHTML = '<div style="text-align:center;padding:70px 0;color:#64748b;font-size:13px;">داده‌ای برای نمایش نمودار ثبت نشده است.</div>';
             return;
         }
-
-        const W = 820;
-        const H = 215;
-        const padL = 54;
-        const padR = 20;
-        const padT = 18;
-        const padB = 34;
-        const plotW = W - padL - padR;
-        const plotH = H - padT - padB;
+        const W = 820, H = 215, padL = 54, padR = 20, padT = 18, padB = 34;
+        const plotW = W - padL - padR, plotH = H - padT - padB;
         const maxVal = Math.max(...values, 10) * 1.15;
-
         const pts = values.map((v, i) => ({
             x: padL + (i / Math.max(1, values.length - 1)) * plotW,
             y: padT + plotH - (v / maxVal) * plotH,
             v,
             label: labels[i] || '',
         }));
-
-        // Smooth cubic bezier path
         let lineD = `M ${pts[0].x} ${pts[0].y}`;
         for (let i = 0; i < pts.length - 1; i++) {
-            const p0 = pts[i];
-            const p1 = pts[i + 1];
+            const p0 = pts[i], p1 = pts[i + 1];
             const cx = (p0.x + p1.x) / 2;
             lineD += ` C ${cx} ${p0.y}, ${cx} ${p1.y}, ${p1.x} ${p1.y}`;
         }
         const areaD = `${lineD} L ${pts[pts.length - 1].x} ${padT + plotH} L ${pts[0].x} ${padT + plotH} Z`;
-
-        // Grid lines
         let gridSvg = '';
         for (let g = 0; g <= 4; g++) {
             const gy = padT + (g / 4) * plotH;
@@ -233,14 +243,11 @@
             gridSvg += `<line x1="${padL}" y1="${gy}" x2="${W - padR}" y2="${gy}" stroke="#e2e8f0" stroke-dasharray="3 3" stroke-width="1"/>`;
             gridSvg += `<text x="${padL - 8}" y="${gy + 4}" text-anchor="end" font-size="11" fill="#94a3b8">${gLabel}</text>`;
         }
-
-        let xLabelsSvg = '';
-        let dotsSvg = '';
+        let xLabelsSvg = '', dotsSvg = '';
         pts.forEach((p, idx) => {
             xLabelsSvg += `<text x="${p.x}" y="${H - 8}" text-anchor="middle" font-size="11" fill="#64748b">${esc(p.label)}</text>`;
             dotsSvg += `<circle class="js-chart-dot" data-idx="${idx}" cx="${p.x}" cy="${p.y}" r="5.5" fill="#229ed9" stroke="#ffffff" stroke-width="2.5" style="cursor:pointer;opacity:${idx === Math.floor(pts.length / 2) ? '1' : '0.01'}"/>`;
         });
-
         container.innerHTML = `
             <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" style="width:100%;height:100%;display:block;overflow:visible;">
                 <defs>
@@ -255,14 +262,11 @@
                 ${xLabelsSvg}
                 ${dotsSvg}
             </svg>
-            <div class="telad-chart-tooltip" id="telad-chart-tooltip"></div>
-        `;
-
+            <div class="telad-chart-tooltip" id="telad-chart-tooltip"></div>`;
         const tooltip = container.querySelector('#telad-chart-tooltip');
         container.querySelectorAll('.js-chart-dot').forEach((dot) => {
             dot.addEventListener('mouseenter', () => {
-                const idx = Number(dot.dataset.idx);
-                const p = pts[idx];
+                const p = pts[Number(dot.dataset.idx)];
                 container.querySelectorAll('.js-chart-dot').forEach((d) => (d.style.opacity = '0.01'));
                 dot.style.opacity = '1';
                 tooltip.innerHTML = `<span style="color:#64748b;font-size:11px;">${esc(p.label)}</span><strong>${state.chartMetric === 'spend' ? fmtToman(p.v) : fmtNum(p.v) + ' بازدید'}</strong>`;
@@ -270,12 +274,9 @@
                 tooltip.style.top = `${(p.y / H) * 100}%`;
                 tooltip.style.display = 'block';
             });
-            dot.addEventListener('mouseleave', () => {
-                tooltip.style.display = 'none';
-            });
+            dot.addEventListener('mouseleave', () => { tooltip.style.display = 'none'; });
         });
     }
-
     document.querySelectorAll('#telad-chart-metric-switch button').forEach((btn) => {
         btn.addEventListener('click', () => {
             state.chartMetric = btn.dataset.metric;
@@ -284,7 +285,7 @@
         });
     });
 
-    // ---------- Campaigns Tables ----------
+    // ---------- Campaigns ----------
     const STATUS_LABELS = {
         active: 'در حال اجرا',
         in_review: 'در صف بررسی تلگرام',
@@ -292,20 +293,23 @@
         completed: 'تکمیل شده',
         paused: 'متوقف شده',
     };
+    function placementLabel(c) {
+        return (PLACEMENTS[c.placement] && PLACEMENTS[c.placement].short) || 'کانال';
+    }
 
     function buildCampaignRow(c, includeModeCol) {
         const pct = c.budget_toman > 0 ? Math.min(100, Math.round((c.spent_toman / c.budget_toman) * 100)) : 0;
         const stLabel = STATUS_LABELS[c.status] || c.status;
         const canPause = c.status === 'active';
         const canResume = c.status === 'paused';
-
+        const dest = c.promote_type === 'website' ? (c.website_name || 'وب‌سایت') : c.target_handle;
         return `
             <tr>
                 <td>
                     <div class="telad-camp-title">${esc(c.title)}</div>
-                    <span class="telad-camp-handle">${esc(c.target_handle)}</span>
+                    <span class="telad-camp-handle">${esc(dest)}</span>
                 </td>
-                ${includeModeCol ? `<td>${c.mode === 'ai' ? '<span class="telad-ai-badge">AI</span>' : 'دستی'}</td>` : ''}
+                ${includeModeCol ? `<td><span class="telad-cat-pill">${esc(placementLabel(c))}</span> <small>${c.mode === 'ai' ? 'AI' : 'دستی'}</small></td>` : ''}
                 <td>
                     <span class="telad-status-pill st-${esc(c.status)} ${c.status === 'declined' ? 'js-show-decline' : ''}" data-id="${c.id}">
                         ${esc(stLabel)}
@@ -326,21 +330,18 @@
                         <button type="button" class="telad-icon-btn js-camp-details" data-id="${c.id}" title="جزئیات کمپین"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/></svg></button>
                     </div>
                 </td>
-            </tr>
-        `;
+            </tr>`;
     }
 
     function renderCampaignTables() {
         const list = state.data.campaigns || [];
-
         const dashBody = document.getElementById('dashboard-campaigns-tbody');
         if (dashBody) {
             const filtered = list.filter((c) => state.dashFilter === 'all' || c.status === state.dashFilter);
             dashBody.innerHTML = filtered.length
                 ? filtered.slice(0, 6).map((c) => buildCampaignRow(c, false)).join('')
-                : '<tr><td colspan="5" style="text-align:center;color:#64748b;padding:28px;">کمپینی در این وضعیت وجود ندارد.</td></tr>';
+                : '<tr><td colspan="6" style="text-align:center;color:#64748b;padding:28px;">کمپینی در این وضعیت وجود ندارد.</td></tr>';
         }
-
         const allBody = document.getElementById('all-campaigns-tbody');
         if (allBody) {
             const q = state.allCampSearch.trim().toLowerCase();
@@ -355,7 +356,20 @@
         }
     }
 
-    // Event delegation for campaign row actions
+    function summarizeTarget(c) {
+        const cfg = c.target_config || {};
+        if (c.target_type === 'search') return 'کلمات: ' + ((cfg.search_queries || []).join(', ') || '—');
+        if (c.target_type === 'bots') return 'ربات‌ها: ' + ((cfg.bots || []).join(', ') || '—');
+        const parts = [];
+        if (c.target_channels && c.target_channels.length) parts.push('کانال‌ها: ' + c.target_channels.slice(0, 5).join(', ') + (c.target_channels.length > 5 ? ' …' : ''));
+        if (cfg.topics && cfg.topics.length) parts.push('موضوعات: ' + cfg.topics.length);
+        if (cfg.languages && cfg.languages.length) parts.push('زبان: ' + cfg.languages.join(', '));
+        if (cfg.countries && cfg.countries.length) parts.push('کشور: ' + cfg.countries.join(', '));
+        if (cfg.audience_channels && cfg.audience_channels.length) parts.push('مخاطب کانال‌ها: ' + cfg.audience_channels.length);
+        if (cfg.device) parts.push('دستگاه: ' + cfg.device);
+        return parts.join(' | ') || 'همه مخاطبان';
+    }
+
     root.addEventListener('click', async (e) => {
         const declineEl = e.target.closest('.js-show-decline');
         if (declineEl) {
@@ -365,7 +379,7 @@
                     <p style="background:#fef2f2;border:1px solid #fecaca;color:#991b1b;padding:12px;border-radius:10px;line-height:1.8;">
                         ${esc(c.decline_reason || 'متن یا مقصد آگهی با یکی از قوانین تلگرام ادز همخوانی نداشته است.')}
                     </p>
-                    <p style="color:#64748b;font-size:12.5px;">باقی‌مانده بودجه به‌صورت خودکار به کیف‌پول ریالی شما برگشت داده شده است.</p>
+                    <p style="color:#64748b;font-size:12.5px;">${Number(c.refunded) ? 'باقی‌مانده بودجه به‌صورت خودکار به کیف‌پول شما برگشت داده شد.' : ''}</p>
                     <button type="button" class="telad-btn telad-btn-primary js-clone-to-editor" data-id="${c.id}">ویرایش و ارسال مجدد</button>
                 `);
             }
@@ -376,12 +390,13 @@
         if (cloneBtn) {
             const c = state.data.campaigns.find((x) => x.id === Number(cloneBtn.dataset.id));
             if (c) {
-                document.getElementById('manual-target-handle').value = c.target_handle;
+                document.getElementById('manual-target-handle').value = c.target_handle || '';
                 document.getElementById('manual-campaign-title').value = c.title;
                 document.getElementById('manual-ad-text').value = c.ad_text;
-                state.manualChannels = Array.isArray(c.target_channels) && c.target_channels.length ? [...c.target_channels] : ['@varzesh3'];
-                renderManualChips();
-                updateManualPreviewAndSummary();
+                state.target.channels = Array.isArray(c.target_channels) && c.target_channels.length ? [...c.target_channels] : [];
+                state.target.topics = (c.target_config && c.target_config.topics) || [];
+                state.target.languages = (c.target_config && c.target_config.languages) || ['fa'];
+                setPlacement(c.placement || 'channel_post');
                 closeModal();
                 switchTab('create');
                 setCreateMode('manual');
@@ -422,10 +437,12 @@
                     const amount = Number(document.getElementById('modal-topup-amount').value);
                     try {
                         const res = await api(`/campaigns/${c.id}/action`, { method: 'POST', body: { action: 'topup', amount } });
-                        c.budget_toman += amount;
+                        c.budget_toman = res.new_budget || (c.budget_toman + amount);
+                        c.status = res.status || c.status;
                         if (typeof res.new_balance === 'number') state.data.wallet.balance = res.new_balance;
                         syncWalletTexts();
                         renderCampaignTables();
+                        renderTransactionsTable();
                         closeModal();
                         toast(res.message || 'بودجه افزایش یافت.', 'success');
                     } catch (err) {
@@ -440,21 +457,38 @@
         if (detBtn) {
             const c = state.data.campaigns.find((x) => x.id === Number(detBtn.dataset.id));
             if (c) {
+                const pl = PLACEMENTS[c.placement] || { label: 'پست کانال‌ها' };
                 openModal('جزئیات کمپین #' + toFa(c.id), `
                     <div style="display:flex;flex-direction:column;gap:10px;line-height:1.8;">
                         <div><strong>عنوان:</strong> ${esc(c.title)}</div>
-                        <div><strong>مقصد:</strong> <code dir="ltr">${esc(c.target_handle)}</code></div>
+                        <div><strong>جایگاه:</strong> ${esc(pl.label)}</div>
+                        <div><strong>مقصد:</strong> ${c.promote_type === 'website' ? `<code dir="ltr">${esc(c.promote_url)}</code>` : `<code dir="ltr">${esc(c.target_handle)}</code>`}</div>
                         <div><strong>متن تبلیغ:</strong><div style="background:#f8fafc;border:1px solid #e2e8f0;padding:10px;border-radius:10px;margin-top:4px;">${esc(c.ad_text)}</div></div>
-                        <div><strong>کانال‌های هدف:</strong> <span dir="ltr">${esc((c.target_channels || []).join(', ') || 'عمومی')}</span></div>
-                        <div><strong>بازدید:</strong> ${fmtNum(c.views)} | <strong>عضویت/استارت:</strong> ${fmtNum(c.conversions)}</div>
+                        <div><strong>هدف‌گیری:</strong> <span dir="auto">${esc(summarizeTarget(c))}</span></div>
+                        <div><strong>بازدید:</strong> ${fmtNum(c.views)} | <strong>کلیک:</strong> ${fmtNum(c.clicks)} | <strong>اقدام:</strong> ${fmtNum(c.conversions)}</div>
                         <div><strong>بودجه:</strong> ${fmtToman(c.budget_toman)} (مصرف‌شده: ${fmtToman(c.spent_toman)})</div>
+                        ${c.activate_jalali ? `<div><strong>شروع زمان‌بندی‌شده:</strong> ${esc(c.activate_jalali)}</div>` : ''}
+                        ${c.deactivate_jalali ? `<div><strong>پایان زمان‌بندی‌شده:</strong> ${esc(c.deactivate_jalali)}</div>` : ''}
+                        ${c.telegram_ad_id ? `<div><strong>TG Ad ID:</strong> <code dir="ltr">${esc(c.telegram_ad_id)}</code> (${esc(c.telegram_status || '')})</div>` : ''}
+                        ${c.media_url ? `<div><strong>فایل تبلیغ:</strong><br>${c.media_type === 'video' ? `<video src="${esc(c.media_url)}" controls style="max-width:100%;border-radius:10px;margin-top:6px;"></video>` : `<img src="${esc(c.media_url)}" alt="" style="max-width:100%;border-radius:10px;margin-top:6px;">`}</div>` : ''}
                     </div>
+                    ${c.telegram_ad_id && CFG.apiMode !== 'demo' ? `<button type="button" class="telad-btn telad-btn-outline telad-btn-block" style="margin-top:12px;" id="modal-sync-camp" data-id="${c.id}">⟳ همگام‌سازی وضعیت با Telegram Ads</button>` : ''}
                 `);
+                document.getElementById('modal-sync-camp')?.addEventListener('click', async (ev) => {
+                    ev.target.disabled = true;
+                    try {
+                        const res = await api(`/campaigns/${c.id}/action`, { method: 'POST', body: { action: 'sync' } });
+                        toast(res.message || 'به‌روزرسانی شد.', res.ok ? 'success' : 'error');
+                        await loadDashboard();
+                        closeModal();
+                    } catch (err) {
+                        toast(err.message, 'error');
+                    }
+                });
             }
         }
     });
 
-    // Dashboard & All-Campaigns filter pills
     document.querySelectorAll('#dashboard-campaign-filters .telad-filter-pill').forEach((p) => {
         p.addEventListener('click', () => {
             state.dashFilter = p.dataset.status;
@@ -462,7 +496,6 @@
             renderCampaignTables();
         });
     });
-
     document.querySelectorAll('#all-campaigns-filters .telad-filter-pill').forEach((p) => {
         p.addEventListener('click', () => {
             state.allCampFilter = p.dataset.status;
@@ -470,135 +503,209 @@
             renderCampaignTables();
         });
     });
-
     document.getElementById('campaigns-search-input')?.addEventListener('input', (e) => {
         state.allCampSearch = e.target.value;
         renderCampaignTables();
     });
 
-    // ---------- Create Ad Mode Switcher (Manual <-> AI) ----------
+    // ---------- Create Mode Switcher ----------
     function setCreateMode(mode) {
         state.createMode = mode;
         document.querySelectorAll('#telad-mode-switcher .telad-mode-btn').forEach((b) => b.classList.toggle('is-active', b.dataset.mode === mode));
         document.getElementById('telad-manual-panel')?.classList.toggle('is-active', mode === 'manual');
         document.getElementById('telad-ai-panel')?.classList.toggle('is-active', mode === 'ai');
     }
-
     document.querySelectorAll('#telad-mode-switcher .telad-mode-btn').forEach((btn) => {
         btn.addEventListener('click', () => setCreateMode(btn.dataset.mode));
     });
 
-    // ---------- Manual Mode: Live Preview, 160-Char Policy Checker, Chips & Summary ----------
-    const inpHandle = document.getElementById('manual-target-handle');
-    const inpText = document.getElementById('manual-ad-text');
-    const inpBudget = document.getElementById('manual-budget');
+    // ---------- Placement & Promote Type ----------
+    function setPlacement(pid) {
+        state.placement = PLACEMENTS[pid] ? pid : 'channel_post';
+        root.querySelectorAll('#placement-grid .telad-placement-card').forEach((c) => c.classList.toggle('is-selected', c.dataset.placement === state.placement));
+        const tag = document.getElementById('target-type-tag');
+        const tmap = { channels: 'هدف: کانال‌ها', users: 'هدف: کاربران تلگرام', bots: 'هدف: ربات‌ها', search: 'هدف: کلمات جستجو' };
+        if (tag) tag.textContent = tmap[PLACEMENTS[state.placement].target] || '';
+        renderTargetingPanel();
+        updateManualPreviewAndSummary();
+    }
+    root.querySelectorAll('#placement-grid .telad-placement-card').forEach((card) => {
+        card.addEventListener('click', () => setPlacement(card.dataset.placement));
+    });
 
-    function getSelectedManualPlan() {
-        return TELAD_CONFIG.plans.find((p) => p.slug === state.manualPlanSlug) || TELAD_CONFIG.plans[0];
+    function setPromoteType(type) {
+        state.promoteType = type === 'website' ? 'website' : 'channel';
+        root.querySelectorAll('#promote-type-seg button').forEach((b) => b.classList.toggle('is-active', b.dataset.type === state.promoteType));
+        document.getElementById('promote-channel-box').style.display = state.promoteType === 'channel' ? '' : 'none';
+        document.getElementById('promote-website-box').style.display = state.promoteType === 'website' ? '' : 'none';
+        if (state.promoteType === 'website') setMediaKind('website_photo', true);
+        else if (state.mediaKind === 'website_photo') setMediaKind('photo', true);
+        updateManualPreviewAndSummary();
+    }
+    root.querySelectorAll('#promote-type-seg button').forEach((b) => {
+        b.addEventListener('click', () => setPromoteType(b.dataset.type));
+    });
+
+    // ---------- Targeting Panel ----------
+    function chipsEditor(list, key, placeholder, max) {
+        return `
+            <div class="telad-chips-box">
+                <div class="telad-chips-list" data-chips="${key}">
+                    ${list.map((ch) => `<span class="telad-chip">${esc(ch)}<button type="button" data-remove="${esc(ch)}" data-key="${key}">&times;</button></span>`).join('')}
+                </div>
+                <div class="telad-chips-actions">
+                    <input type="text" dir="ltr" data-chip-input="${key}" placeholder="${esc(placeholder)}" class="telad-chip-input" maxlength="${max || 100}">
+                    ${key === 'channels' ? '<button type="button" class="telad-btn-ghost-sm" id="btn-open-channel-picker">+ انتخاب از بانک کانال‌ها</button>' : ''}
+                </div>
+            </div>`;
     }
 
-    function updateManualPreviewAndSummary() {
-        const handle = (inpHandle?.value || '').trim() || '@myshop_channel';
-        const validHandle = /^@[a-zA-Z0-9_]{4,}$/.test(handle);
-        const hPill = document.getElementById('manual-handle-status');
-        if (hPill) {
-            hPill.textContent = validHandle ? '✓ کانال فعال و معتبر' : 'آیدی باید با @ و حداقل ۴ کاراکتر انگلیسی باشد';
-            hPill.classList.toggle('is-invalid', !validHandle);
-        }
-
-        const text = inpText?.value || '';
-        const len = [...text].length;
-        const counter = document.getElementById('manual-char-counter');
-        if (counter) {
-            counter.textContent = `${toFa(len)} / ۱۶۰ کاراکتر`;
-            counter.classList.toggle('is-over', len > 160);
-        }
-
-        const hasNl = /[\r\n]/.test(text);
-        const hasFa = /[\u0600-\u06FF]/.test(text);
-        const hasBanned = /(bit\.ly|tinyurl\.com|b2n\.ir|شرط\s*بندی|قمار|کازینو)/i.test(text);
-        const policyOk = len > 0 && len <= 160 && !hasNl && !hasBanned;
-
-        const cNl = document.getElementById('check-no-nl');
-        const cLang = document.getElementById('check-lang');
-        const cRule = document.getElementById('check-rules');
-        if (cNl) { cNl.className = 'telad-policy-pill ' + (!hasNl ? 'is-ok' : 'is-err'); cNl.textContent = !hasNl ? '✓ بدون خط اضافه' : '✕ خط اضافه (Enter) مجاز نیست'; }
-        if (cLang) { cLang.className = 'telad-policy-pill ' + (hasFa ? 'is-ok' : 'is-err'); cLang.textContent = hasFa ? '✓ زبان هماهنگ' : '✕ متن فارسی وارد کنید'; }
-        if (cRule) { cRule.className = 'telad-policy-pill ' + (policyOk ? 'is-ok' : 'is-err'); cRule.textContent = policyOk ? '✓ تأیید قوانین تلگرام' : '✕ نیازمند اصلاح متن'; }
-
-        // Update Live Telegram Preview Bubble
-        const prevHandle = document.getElementById('preview-ad-handle');
-        const prevText = document.getElementById('preview-ad-text');
-        if (prevHandle) prevHandle.textContent = handle;
-        if (prevText) prevText.textContent = text || 'متن تبلیغ شما دقیقاً به همین شکل زیر پست کانال‌های هدف نمایش داده می‌شود...';
-
-        // Update Order Summary
-        const budget = Math.max(0, Number(inpBudget?.value || 0));
-        const plan = getSelectedManualPlan();
-        const price10k = Number(plan.price_per_10k) || 400000;
-        const estViews = Math.round((budget / price10k) * 10000);
-        const cpm = Math.round(price10k / 10);
-
-        document.getElementById('summary-est-views').textContent = '~' + fmtNum(estViews) + ' نمایش';
-        document.getElementById('summary-cpm').textContent = fmtToman(cpm);
-        document.getElementById('summary-total-toman').textContent = fmtToman(budget);
+    function checkboxTiles(items, selected, key, labelKey, valKey) {
+        if (!items || !items.length) return '';
+        return `
+            <div class="telad-check-grid" data-check="${key}">
+                ${items.map((it) => {
+                    const v = String(it[valKey]);
+                    const on = selected.map(String).includes(v);
+                    return `<label class="telad-check-tile ${on ? 'is-on' : ''}"><input type="checkbox" data-key="${key}" value="${esc(v)}" ${on ? 'checked' : ''}><span>${esc(it[labelKey])}</span></label>`;
+                }).join('')}
+            </div>`;
     }
 
-    function renderManualChips() {
-        const box = document.getElementById('manual-target-chips');
-        if (!box) return;
-        box.innerHTML = state.manualChannels
-            .map((ch) => `<span class="telad-chip">${esc(ch)}<button type="button" data-remove="${esc(ch)}">&times;</button></span>`)
-            .join('');
-        box.querySelectorAll('button[data-remove]').forEach((b) => {
+    function topicsBlock() {
+        if (TARGETING_LISTS.topics && TARGETING_LISTS.topics.length) {
+            return checkboxTiles(TARGETING_LISTS.topics, state.target.topics, 'topics', 'name', 'id');
+        }
+        return '<p class="telad-muted-sm">لیست رسمی موضوعات تلگرام پس از اتصال «پل سرور خارج» به‌صورت خودکار از Telegram Ads دریافت و نمایش داده می‌شود. تا آن زمان می‌توانید از کانال‌های مشخص یا زبان استفاده کنید.</p>';
+    }
+
+    function renderTargetingPanel() {
+        const panel = document.getElementById('manual-targeting-panel');
+        if (!panel) return;
+        const t = state.target;
+        const tt = PLACEMENTS[state.placement].target;
+
+        if (tt === 'channels') {
+            panel.innerHTML = `
+                <div class="telad-seg telad-seg-sm" id="target-mode-seg">
+                    <button type="button" class="${t.mode === 'channels' ? 'is-active' : ''}" data-mode="channels">کانال‌های مشخص (پیشنهادی)</button>
+                    <button type="button" class="${t.mode === 'topics' ? 'is-active' : ''}" data-mode="topics">بر اساس موضوع</button>
+                    <button type="button" class="${t.mode === 'language' ? 'is-active' : ''}" data-mode="language">بر اساس زبان</button>
+                </div>
+                ${t.mode === 'channels' ? `
+                    <p class="telad-muted-sm">آیدی کانال عمومی (@username) یا لینک دعوت کانال خصوصی (t.me/+...) را وارد کنید — حداکثر ۱۰۰ کانال.</p>
+                    ${chipsEditor(t.channels, 'channels', '@channel + Enter')}
+                    <details class="telad-advanced"><summary>کانال‌های استثنا (تبلیغ در آن‌ها نمایش داده نشود)</summary>${chipsEditor(t.exclude_channels, 'exclude_channels', '@channel + Enter')}</details>
+                ` : ''}
+                ${t.mode === 'topics' ? `<div class="telad-sub-label">موضوعات هدف</div>${topicsBlock()}` : ''}
+                ${t.mode === 'language' || t.mode === 'topics' ? `<div class="telad-sub-label">زبان کانال‌ها</div>${checkboxTiles(TARGETING_LISTS.languages || [], t.languages, 'languages', 'name', 'code')}` : ''}
+            `;
+        } else if (tt === 'users') {
+            panel.innerHTML = `
+                <p class="telad-muted-sm">جایگاه‌های «فید خبری» و «بنر ویدیویی» به کاربران تلگرام (نه کانال‌های مشخص) نمایش داده می‌شوند.</p>
+                <div class="telad-sub-label">کشورها (حداکثر ۸ مورد)</div>
+                ${checkboxTiles((TARGETING_LISTS.countries || []).slice(0, 12), t.countries, 'countries', 'name', 'code')}
+                <div class="telad-sub-label">زبان‌ها</div>
+                ${checkboxTiles(TARGETING_LISTS.languages || [], t.languages, 'languages', 'name', 'code')}
+                <div class="telad-sub-label">موضوعات مورد علاقه</div>
+                ${topicsBlock()}
+                <div class="telad-field-inline-grid">
+                    <div>
+                        <label>نوع دستگاه</label>
+                        <select id="target-device" class="telad-input">
+                            <option value="">همه دستگاه‌ها</option>
+                            <option value="mobile" ${t.device === 'mobile' ? 'selected' : ''}>موبایل</option>
+                            <option value="ios" ${t.device === 'ios' ? 'selected' : ''}>iOS</option>
+                            <option value="android" ${t.device === 'android' ? 'selected' : ''}>Android</option>
+                            <option value="desktop" ${t.device === 'desktop' ? 'selected' : ''}>دسکتاپ</option>
+                        </select>
+                    </div>
+                </div>
+                <details class="telad-advanced"><summary>مخاطبان شبیه کاربران کانال‌های خاص (اختیاری)</summary>
+                    ${chipsEditor(t.audience_channels, 'audience_channels', '@channel + Enter')}
+                </details>
+            `;
+        } else if (tt === 'bots') {
+            panel.innerHTML = `
+                <p class="telad-muted-sm">آیدی ربات‌هایی که تبلیغ در چت آن‌ها نمایش داده می‌شود را وارد کنید (مثلاً @mybot).</p>
+                ${chipsEditor(t.bots, 'bots', '@bot + Enter')}
+            `;
+        } else if (tt === 'search') {
+            panel.innerHTML = `
+                <p class="telad-muted-sm">تبلیغ زمانی نمایش داده می‌شود که کاربر یکی از این عبارات را در جستجوی تلگرام وارد کند (حداکثر ۱۰ عبارت، هر کدام تا ۵۰ کاراکتر).</p>
+                ${chipsEditor(t.search_queries, 'search_queries', 'کلمه کلیدی + Enter', 50)}
+            `;
+        }
+        bindTargetingEvents(panel);
+    }
+
+    function bindTargetingEvents(panel) {
+        panel.querySelectorAll('#target-mode-seg button').forEach((b) => {
             b.addEventListener('click', () => {
-                state.manualChannels = state.manualChannels.filter((x) => x !== b.dataset.remove);
-                renderManualChips();
+                state.target.mode = b.dataset.mode;
+                renderTargetingPanel();
+                updateManualPreviewAndSummary();
             });
         });
+        panel.querySelectorAll('button[data-remove]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                const key = btn.dataset.key;
+                state.target[key] = (state.target[key] || []).filter((x) => x !== btn.dataset.remove);
+                renderTargetingPanel();
+                updateManualPreviewAndSummary();
+            });
+        });
+        panel.querySelectorAll('input[data-chip-input]').forEach((inp) => {
+            inp.addEventListener('keydown', (e) => {
+                if (e.key !== 'Enter') return;
+                e.preventDefault();
+                let val = e.target.value.trim();
+                if (!val) return;
+                const key = inp.dataset.chipInput;
+                if (key === 'search_queries') {
+                    val = val.slice(0, 50);
+                } else if (/t\.me\//i.test(val)) {
+                    // invite link kept as-is
+                } else {
+                    val = '@' + val.replace(/^@/, '');
+                }
+                const arr = state.target[key] || (state.target[key] = []);
+                const max = key === 'search_queries' ? 10 : (key === 'channels' ? 100 : 100);
+                if (arr.length >= max) {
+                    toast('حداکثر ' + toFa(max) + ' مورد مجاز است.', 'error');
+                    return;
+                }
+                if (!arr.includes(val)) arr.push(val);
+                e.target.value = '';
+                renderTargetingPanel();
+                updateManualPreviewAndSummary();
+            });
+        });
+        panel.querySelectorAll('input[data-key]').forEach((cb) => {
+            cb.addEventListener('change', () => {
+                const key = cb.dataset.key;
+                const arr = state.target[key] || (state.target[key] = []);
+                const isInt = key === 'topics';
+                const v = isInt ? Number(cb.value) : cb.value;
+                if (cb.checked) {
+                    if (!arr.includes(v)) arr.push(v);
+                } else {
+                    state.target[key] = arr.filter((x) => String(x) !== String(v));
+                }
+                cb.closest('.telad-check-tile')?.classList.toggle('is-on', cb.checked);
+                updateManualPreviewAndSummary();
+            });
+        });
+        const dev = panel.querySelector('#target-device');
+        if (dev) dev.addEventListener('change', () => { state.target.device = dev.value; });
+        const picker = panel.querySelector('#btn-open-channel-picker');
+        if (picker) picker.addEventListener('click', openChannelPicker);
     }
 
-    inpHandle?.addEventListener('input', updateManualPreviewAndSummary);
-    inpText?.addEventListener('input', updateManualPreviewAndSummary);
-    inpBudget?.addEventListener('input', updateManualPreviewAndSummary);
-
-    document.getElementById('manual-add-channel-input')?.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter') {
-            e.preventDefault();
-            let val = e.target.value.trim();
-            if (!val) return;
-            if (!val.startsWith('@')) val = '@' + val;
-            if (!state.manualChannels.includes(val)) {
-                state.manualChannels.push(val);
-                renderManualChips();
-            }
-            e.target.value = '';
-        }
-    });
-
-    // Speed Tier Selection
-    document.querySelectorAll('#manual-speed-grid .telad-speed-card').forEach((card) => {
-        card.addEventListener('click', () => {
-            state.manualPlanSlug = card.dataset.slug;
-            document.querySelectorAll('#manual-speed-grid .telad-speed-card').forEach((c) => c.classList.toggle('is-selected', c === card));
-            updateManualPreviewAndSummary();
-        });
-    });
-
-    // Budget Presets
-    document.querySelectorAll('#manual-budget-presets button').forEach((btn) => {
-        btn.addEventListener('click', () => {
-            if (inpBudget) inpBudget.value = btn.dataset.amount;
-            document.querySelectorAll('#manual-budget-presets button').forEach((b) => b.classList.toggle('is-active', b === btn));
-            updateManualPreviewAndSummary();
-        });
-    });
-
-    // Channel Bank Picker Modal
-    document.getElementById('btn-open-channel-picker')?.addEventListener('click', () => {
+    function openChannelPicker() {
         const list = state.data.channels || [];
         const html = list.map((ch) => {
-            const checked = state.manualChannels.includes(ch.handle) ? 'checked' : '';
+            const checked = state.target.channels.includes(ch.handle) ? 'checked' : '';
             return `
                 <label class="telad-ai-ch-row">
                     <div class="telad-ai-ch-right">
@@ -610,20 +717,269 @@
                         <span class="telad-cat-pill">${esc(ch.category)}</span>
                         <span class="telad-ch-stats">${fmtK(ch.members_count)} عضو</span>
                     </div>
-                </label>
-            `;
+                </label>`;
         }).join('') + '<button type="button" class="telad-btn telad-btn-primary telad-btn-block" id="btn-apply-modal-channels" style="margin-top:14px;">افزودن کانال‌های انتخاب‌شده</button>';
-
         openModal('انتخاب از بانک کانال‌های فارسی', html);
         document.getElementById('btn-apply-modal-channels')?.addEventListener('click', () => {
             const picked = [...modalBody.querySelectorAll('.js-modal-ch-check:checked')].map((x) => x.value);
-            state.manualChannels = picked.length ? picked : state.manualChannels;
-            renderManualChips();
+            state.target.mode = 'channels';
+            state.target.channels = picked;
+            renderTargetingPanel();
+            updateManualPreviewAndSummary();
             closeModal();
+        });
+    }
+
+    // ---------- Manual preview / summary ----------
+    const inpHandle = document.getElementById('manual-target-handle');
+    const inpText = document.getElementById('manual-ad-text');
+    const inpBudget = document.getElementById('manual-budget');
+    const inpUrl = document.getElementById('manual-promote-url');
+    const inpWebsiteName = document.getElementById('manual-website-name');
+    const inpButton = document.getElementById('manual-website-button');
+
+    function getSelectedManualPlan() {
+        return CFG.plans.find((p) => p.slug === state.manualPlanSlug) || CFG.plans[0];
+    }
+
+    function currentBudget() {
+        return Math.max(0, Number(inpBudget?.value || 0));
+    }
+
+    const PREVIEW_META = {
+        channel_post: { avatar: 'و', host: 'کانال رسمی خبر ورزشی', sub: '۲۰۴K اعضا', normal: 'نتایج زنده و مهم‌ترین اخبار امروز در کانال رسمی خبر ورزشی منتشر شد.', btn: 'مشاهده کانال' },
+        news_feed: { avatar: '📰', host: 'اخبار پیشنهادی تلگرام', sub: 'برای شما', normal: 'اخبار فناوری: معرفی نسل جدید گوشی‌های هوشمند و بررسی کامل دوربین‌ها در این هفته.', btn: 'مشاهده' },
+        bot_banner: { avatar: '🤖', host: '@weather_bot', sub: 'ربات', normal: 'سلام! برای دریافت وضعیت آب‌وهوای شهر خود، نام شهر را ارسال کنید.', btn: 'باز کردن' },
+        search_result: { avatar: '🔍', host: 'جستجو در تلگرام', sub: 'نتیجه تبلیغاتی', normal: 'نتیجه جستجو برای کانال‌ها، گروه‌ها و رسانه‌های عمومی...', btn: 'مشاهده' },
+        video_banner: { avatar: '🎬', host: 'ویدیوهای تلگرام', sub: 'در حال پخش', normal: '▶ ویدیوی پربازدید — گزارش کامل مسابقات هفته (۰۲:۴۵)', btn: 'باز کردن' },
+    };
+
+    function updateManualPreviewAndSummary() {
+        const handle = (inpHandle?.value || '').trim() || '@myshop_channel';
+        const validHandle = /^@[a-zA-Z0-9_]{4,}$/.test(handle);
+        const hPill = document.getElementById('manual-handle-status');
+        if (hPill) {
+            hPill.textContent = validHandle ? '✓ معتبر' : 'آیدی باید با @ و حداقل ۴ کاراکتر انگلیسی باشد';
+            hPill.classList.toggle('is-invalid', !validHandle);
+        }
+
+        const text = inpText?.value || '';
+        const len = [...text].length;
+        const counter = document.getElementById('manual-char-counter');
+        if (counter) {
+            counter.textContent = `${toFa(len)} / ۱۶۰ کاراکتر`;
+            counter.classList.toggle('is-over', len > 160);
+        }
+        const isSearch = state.placement === 'search_result';
+        const optionalNote = document.getElementById('manual-text-optional-note');
+        if (optionalNote) optionalNote.textContent = isSearch ? '(برای جایگاه جستجو اختیاری است)' : '';
+
+        const hasNl = /[\r\n]/.test(text);
+        const hasFa = /[\u0600-\u06FF]/.test(text);
+        const hasBanned = /(bit\.ly|tinyurl\.com|b2n\.ir|شرط\s*بندی|قمار|کازینو)/i.test(text);
+        const policyOk = isSearch ? (len <= 160 && !hasNl) : (len > 0 && len <= 160 && !hasNl && !hasBanned);
+
+        const cNl = document.getElementById('check-no-nl');
+        const cLang = document.getElementById('check-lang');
+        const cRule = document.getElementById('check-rules');
+        if (cNl) { cNl.className = 'telad-policy-pill ' + (!hasNl ? 'is-ok' : 'is-err'); cNl.textContent = !hasNl ? '✓ بدون خط اضافه' : '✕ خط اضافه (Enter) مجاز نیست'; }
+        if (cLang) { cLang.className = 'telad-policy-pill ' + (hasFa || isSearch || !len ? 'is-ok' : 'is-err'); cLang.textContent = (hasFa || isSearch || !len) ? '✓ زبان هماهنگ' : '✕ متن فارسی وارد کنید'; }
+        if (cRule) { cRule.className = 'telad-policy-pill ' + (policyOk ? 'is-ok' : 'is-err'); cRule.textContent = policyOk ? '✓ تأیید قوانین تلگرام' : '✕ نیازمند اصلاح متن'; }
+
+        // Telegram mock
+        const meta = PREVIEW_META[state.placement] || PREVIEW_META.channel_post;
+        const mock = document.getElementById('tg-mock');
+        if (mock) mock.dataset.mode = state.placement;
+        document.getElementById('preview-placement-label').textContent = (PLACEMENTS[state.placement] || {}).label || '';
+        document.getElementById('preview-host-avatar').textContent = meta.avatar;
+        document.getElementById('preview-host-channel').textContent = meta.host;
+        document.getElementById('preview-host-sub').textContent = meta.sub;
+        document.getElementById('preview-normal-bubble').querySelector('p').textContent = meta.normal;
+
+        const prevHandle = document.getElementById('preview-ad-handle');
+        const prevText = document.getElementById('preview-ad-text');
+        const prevBtn = document.getElementById('preview-ad-btn');
+        const destLabel = state.promoteType === 'website' ? ((inpWebsiteName?.value || '').trim() || 'example.com') : handle;
+        if (prevHandle) prevHandle.textContent = state.promoteType === 'website' ? (inpWebsiteName?.value || 'وب‌سایت شما') : handle;
+        if (prevText) prevText.textContent = text || 'متن تبلیغ شما دقیقاً به همین شکل نمایش داده می‌شود...';
+        if (prevBtn) prevBtn.textContent = state.promoteType === 'website' ? ((CFG.buttons || {})[inpButton?.value] || 'مشاهده') : (destLabel.startsWith('@') && PLACEMENTS[state.placement] && PLACEMENTS[state.placement].target === 'bots' ? 'شروع ربات' : 'مشاهده کانال');
+
+        // Summary
+        const budget = currentBudget();
+        const plan = getSelectedManualPlan();
+        const price10k = Number(plan.price_per_10k) || 400000;
+        const estViews = Math.round((budget / price10k) * 10000);
+        const cpm = Math.round(price10k / 10);
+        document.getElementById('summary-est-views').textContent = '~' + fmtNum(estViews) + ' نمایش';
+        document.getElementById('summary-cpm').textContent = fmtToman(cpm);
+        document.getElementById('summary-total-toman').textContent = fmtToman(budget);
+        document.getElementById('summary-placement').textContent = (PLACEMENTS[state.placement] || {}).label || '';
+
+        updateCryptoAmounts();
+    }
+
+    [inpHandle, inpText, inpBudget, inpUrl, inpWebsiteName].forEach((el) => el && el.addEventListener('input', updateManualPreviewAndSummary));
+    inpButton && inpButton.addEventListener('change', updateManualPreviewAndSummary);
+
+    document.querySelectorAll('#manual-speed-grid .telad-speed-card').forEach((card) => {
+        card.addEventListener('click', () => {
+            state.manualPlanSlug = card.dataset.slug;
+            document.querySelectorAll('#manual-speed-grid .telad-speed-card').forEach((c) => c.classList.toggle('is-selected', c === card));
+            updateManualPreviewAndSummary();
         });
     });
 
-    // AI Campaign Name Suggester Button
+    document.querySelectorAll('#manual-budget-presets button').forEach((btn) => {
+        btn.addEventListener('click', () => {
+            if (inpBudget) inpBudget.value = btn.dataset.amount;
+            document.querySelectorAll('#manual-budget-presets button').forEach((b) => b.classList.toggle('is-active', b === btn));
+            updateManualPreviewAndSummary();
+        });
+    });
+
+    // ---------- Media upload ----------
+    function setMediaKind(kind, silent) {
+        state.mediaKind = kind;
+        root.querySelectorAll('#media-kind-seg button').forEach((b) => b.classList.toggle('is-active', b.dataset.kind === kind));
+        const input = document.getElementById('media-file-input');
+        if (input) input.accept = kind === 'video' ? 'video/mp4' : 'image/jpeg,image/png';
+        const hint = document.getElementById('media-hint');
+        if (hint) {
+            hint.textContent = kind === 'video'
+                ? 'ویدیو MP4 — مدت ۳ تا ۶۰ ثانیه و حجم حداکثر ۲۰ مگابایت'
+                : kind === 'website_photo'
+                    ? 'لوگوی سایت: JPEG/PNG مربعی با حداقل ۱۵۰×۱۵۰ پیکسل (تا ۱ مگابایت)'
+                    : 'تصویر ۱۶:۹ با عرض حداقل ۶۴۰ پیکسل (مثلاً ۱۲۸۰×۷۲۰) و حداکثر ۵ مگابایت';
+        }
+        if (state.media.previewUrl) {
+            resetMedia();
+        }
+    }
+    root.querySelectorAll('#media-kind-seg button').forEach((b) => {
+        b.addEventListener('click', () => setMediaKind(b.dataset.kind));
+    });
+
+    function resetMedia() {
+        if (state.media.previewUrl && state.media.previewUrl.startsWith('blob:')) URL.revokeObjectURL(state.media.previewUrl);
+        state.media = { kind: '', url: '', tgId: '', name: '', uploading: false, previewUrl: '' };
+        const prev = document.getElementById('media-preview');
+        if (prev) { prev.style.display = 'none'; prev.innerHTML = ''; }
+        const inner = document.getElementById('media-upload-inner');
+        if (inner) inner.style.display = '';
+        document.getElementById('media-status').innerHTML = '';
+        const mockMedia = document.getElementById('preview-media');
+        if (mockMedia) { mockMedia.style.display = 'none'; mockMedia.innerHTML = ''; }
+    }
+
+    function validateMediaFile(file) {
+        const kind = state.mediaKind;
+        const limits = CFG.uploadLimits || { photo: 5 * 1024 * 1024, video: 20 * 1024 * 1024, website_photo: 1024 * 1024 };
+        const max = limits[kind] || limits.photo;
+        if (file.size > max) {
+            return 'حجم فایل (' + fileSize(file.size) + ') بیشتر از حد مجاز ' + fileSize(max) + ' است.';
+        }
+        if (kind === 'video') {
+            if (!/video\/mp4|video\/quicktime/.test(file.type) && !/\.mp4$/i.test(file.name)) return 'ویدیو باید در قالب MP4 باشد.';
+            return '';
+        }
+        if (!/image\/(jpeg|png)/.test(file.type)) return 'تصویر باید JPEG یا PNG باشد.';
+        return '';
+    }
+
+    function showMediaPreview(url, kind) {
+        const prev = document.getElementById('media-preview');
+        if (!prev) return;
+        prev.innerHTML = kind === 'video'
+            ? `<video src="${esc(url)}" muted controls playsinline></video>`
+            : `<img src="${esc(url)}" alt="پیش‌نمایش">`;
+        prev.style.display = 'flex';
+        const inner = document.getElementById('media-upload-inner');
+        if (inner) inner.style.display = 'none';
+        const mockMedia = document.getElementById('preview-media');
+        if (mockMedia && kind !== 'website_photo') {
+            mockMedia.innerHTML = kind === 'video' ? `<video src="${esc(url)}" muted playsinline autoplay loop></video>` : `<img src="${esc(url)}" alt="">`;
+            mockMedia.style.display = 'block';
+        }
+    }
+
+    async function uploadMedia(file) {
+        const err = validateMediaFile(file);
+        if (err) { toast(err, 'error'); return; }
+        resetMedia();
+        const kind = state.mediaKind;
+        state.media.kind = kind;
+        state.media.name = file.name;
+        state.media.previewUrl = URL.createObjectURL(file);
+        state.media.uploading = true;
+        showMediaPreview(state.media.previewUrl, kind);
+
+        const status = document.getElementById('media-status');
+        const progWrap = document.getElementById('media-progress');
+        const prog = document.getElementById('media-progress-fill');
+        status.innerHTML = '<span class="telad-muted-sm">در حال آپلود فایل...</span>';
+        progWrap.style.display = 'block';
+
+        const form = new FormData();
+        form.append('kind', kind);
+        form.append('file', file);
+
+        await new Promise((resolve) => {
+            const xhr = new XMLHttpRequest();
+            xhr.open('POST', CFG.restUrl + '/media/upload');
+            xhr.setRequestHeader('X-WP-Nonce', CFG.nonce);
+            xhr.upload.onprogress = (ev) => {
+                if (ev.lengthComputable) prog.style.width = Math.round((ev.loaded / ev.total) * 100) + '%';
+            };
+            xhr.onload = () => {
+                prog.style.width = '100%';
+                setTimeout(() => { progWrap.style.display = 'none'; prog.style.width = '0'; }, 500);
+                let data = {};
+                try { data = JSON.parse(xhr.responseText); } catch (e) {}
+                state.media.uploading = false;
+                if (data.ok || data.stored) {
+                    state.media.url = data.media_url || '';
+                    state.media.tgId = data.telegram_media_id || '';
+                    const label = kind === 'video' ? 'ویدیو' : (kind === 'website_photo' ? 'لوگوی سایت' : 'تصویر');
+                    status.innerHTML = data.ok
+                        ? `<span class="telad-ok-text">✓ ${label} آپلود شد (${fileSize(file.size)})${data.is_demo ? ' — حالت دمو' : ''}</span> <button type="button" class="telad-btn-ghost-sm" id="btn-remove-media">حذف</button>`
+                        : `<span class="telad-err-text">⚠ ${esc(data.error || data.message || 'آپلود تلگرام ناموفق')}</span> <button type="button" class="telad-btn-ghost-sm" id="btn-remove-media">حذف</button>`;
+                    if (state.media.url && !data.is_demo) showMediaPreview(state.media.url, kind);
+                } else {
+                    status.innerHTML = `<span class="telad-err-text">✕ ${esc(data.message || 'آپلود ناموفق بود.')}</span>`;
+                    state.media = { kind: '', url: '', tgId: '', name: '', uploading: false, previewUrl: state.media.previewUrl };
+                }
+                document.getElementById('btn-remove-media')?.addEventListener('click', resetMedia);
+                resolve();
+            };
+            xhr.onerror = () => {
+                progWrap.style.display = 'none';
+                state.media.uploading = false;
+                status.innerHTML = '<span class="telad-err-text">✕ خطای شبکه هنگام آپلود.</span>';
+                resolve();
+            };
+            xhr.send(form);
+        });
+    }
+
+    const dropzone = document.getElementById('media-dropzone');
+    const fileInput = document.getElementById('media-file-input');
+    if (dropzone && fileInput) {
+        dropzone.addEventListener('click', (e) => { if (!e.target.closest('button')) fileInput.click(); });
+        dropzone.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') fileInput.click(); });
+        dropzone.addEventListener('dragover', (e) => { e.preventDefault(); dropzone.classList.add('is-dragover'); });
+        dropzone.addEventListener('dragleave', () => dropzone.classList.remove('is-dragover'));
+        dropzone.addEventListener('drop', (e) => {
+            e.preventDefault();
+            dropzone.classList.remove('is-dragover');
+            if (e.dataTransfer.files && e.dataTransfer.files[0]) uploadMedia(e.dataTransfer.files[0]);
+        });
+        fileInput.addEventListener('change', () => {
+            if (fileInput.files && fileInput.files[0]) uploadMedia(fileInput.files[0]);
+            fileInput.value = '';
+        });
+    }
+
+    // ---------- AI name suggester ----------
     document.getElementById('btn-suggest-names')?.addEventListener('click', async () => {
         const btn = document.getElementById('btn-suggest-names');
         const box = document.getElementById('manual-name-suggestions');
@@ -654,32 +1010,67 @@
         }
     });
 
-    // Submit Manual Campaign
+    // ---------- Submit manual campaign ----------
+    function buildTargetConfig() {
+        const t = state.target;
+        const tt = PLACEMENTS[state.placement].target;
+        if (tt === 'search') return { search_queries: t.search_queries };
+        if (tt === 'bots') return { bots: t.bots };
+        if (tt === 'users') return {
+            countries: t.countries,
+            languages: t.languages,
+            topics: t.topics,
+            audience_channels: t.audience_channels,
+            device: t.device,
+        };
+        // channels placement
+        if (t.mode === 'channels') return { exclude_channels: t.exclude_channels };
+        if (t.mode === 'topics') return { topics: t.topics, languages: t.languages.length === 1 ? t.languages : [] };
+        return { languages: t.languages.length ? t.languages : ['fa'] };
+    }
+
     document.getElementById('btn-submit-manual-campaign')?.addEventListener('click', async () => {
         const btn = document.getElementById('btn-submit-manual-campaign');
+        if (state.media.uploading) {
+            toast('لطفاً تا پایان آپلود فایل صبر کنید.', 'error');
+            return;
+        }
+        const time = (document.getElementById('manual-activate-time')?.value || '00:00').split(':');
+        const body = {
+            title: document.getElementById('manual-campaign-title')?.value || '',
+            target_handle: inpHandle?.value || '',
+            ad_text: inpText?.value || '',
+            mode: 'manual',
+            plan_slug: state.manualPlanSlug,
+            budget_toman: currentBudget(),
+            placement: state.placement,
+            target_type: PLACEMENTS[state.placement].target,
+            target_config: buildTargetConfig(),
+            target_channels: state.placement === 'channel_post' && state.target.mode === 'channels' ? state.target.channels : [],
+            promote_type: state.promoteType,
+            promote_url: state.promoteType === 'website' ? (inpUrl?.value || '') : '',
+            website_name: inpWebsiteName?.value || '',
+            button: inpButton?.value || '',
+            media_type: state.media.kind,
+            media_url: state.media.url,
+            telegram_media_id: state.media.tgId,
+            impression_frequency: Number(document.getElementById('manual-frequency')?.value || 1),
+            daily_budget_limit_toman: Number(document.getElementById('manual-daily-limit')?.value || 0),
+            show_userpic: document.getElementById('manual-show-userpic')?.checked ? 1 : 0,
+            activate_jalali: document.getElementById('manual-activate-date')?.value || '',
+            activate_hour: Number(time[0] || 0),
+            activate_minute: Number(time[1] || 0),
+            deactivate_jalali: document.getElementById('manual-deactivate-date')?.value || '',
+        };
+
         btn.disabled = true;
-        btn.textContent = 'در حال ثبت و ارسال به API...';
+        btn.textContent = 'در حال ثبت و ارسال به Telegram Ads...';
         try {
-            const res = await api('/campaigns', {
-                method: 'POST',
-                body: {
-                    title: document.getElementById('manual-campaign-title')?.value || '',
-                    target_handle: inpHandle?.value || '',
-                    ad_text: inpText?.value || '',
-                    target_channels: state.manualChannels,
-                    mode: 'manual',
-                    plan_slug: state.manualPlanSlug,
-                    budget_toman: Number(inpBudget?.value || 0),
-                },
-            });
+            const res = await api('/campaigns', { method: 'POST', body });
             toast(res.message || 'کمپین با موفقیت ثبت شد!', 'success');
-            if (res.is_demo && res.campaign) {
-                state.data.campaigns.unshift(res.campaign);
-                renderCampaignTables();
-            } else {
-                await loadDashboard();
-            }
-            switchTab('dashboard');
+            resetMedia();
+            await loadDashboard();
+            switchTab('campaigns');
         } catch (err) {
             toast(err.message, 'error');
         } finally {
@@ -693,10 +1084,7 @@
         const sel = document.getElementById('ai-model-selector');
         if (!sel) return;
         const models = state.data.ai_models || [];
-        if (!models.length) {
-            sel.style.display = 'none';
-            return;
-        }
+        if (!models.length) { sel.style.display = 'none'; return; }
         sel.style.display = 'inline-block';
         sel.innerHTML = models.map((m) => `<option value="${esc(m.id)}">مدل AI: ${esc(m.label)}</option>`).join('');
     }
@@ -707,37 +1095,24 @@
         const goal = document.getElementById('ai-goal')?.value || 'جذب عضو واقعی';
         const budget = Number(document.getElementById('ai-budget')?.value || 4000000);
         const modelId = document.getElementById('ai-model-selector')?.value || '';
-
-        if (btn && !silent) {
-            btn.disabled = true;
-            btn.textContent = 'در حال تولید با هوش مصنوعی...';
-        }
-
+        if (btn && !silent) { btn.disabled = true; btn.textContent = 'در حال تولید با هوش مصنوعی...'; }
         try {
-            const res = await api('/ai/generate', {
-                method: 'POST',
-                body: { handle, goal, budget, model_id: modelId },
-            });
+            const res = await api('/ai/generate', { method: 'POST', body: { handle, goal, budget, model_id: modelId } });
             state.aiVariants = res.variants || [];
             state.aiSelectedVariantIdx = 0;
             state.aiChannels = res.channels || [];
             state.aiSelectedHandles = new Set(state.aiChannels.map((c) => c.handle));
             state.aiModelLabel = res.model_label || 'هوش مصنوعی تل‌اد';
-
             const badge = document.getElementById('ai-model-used-badge');
             if (badge) badge.textContent = state.aiModelLabel;
-
             renderAIVariants();
             renderAIChannels();
             updateAISummaryBar();
-            if (!silent) toast('۳ متن تبلیغاتی و کانال‌های هدف با موفقیت تولید شد.', 'success');
+            if (!silent) toast('۳ متن تبلیغاتی و کانال‌های هدف تولید شد.', 'success');
         } catch (err) {
             if (!silent) toast(err.message, 'error');
         } finally {
-            if (btn && !silent) {
-                btn.disabled = false;
-                btn.textContent = '✨ تولید هوشمند کمپین';
-            }
+            if (btn && !silent) { btn.disabled = false; btn.textContent = '✨ تولید هوشمند کمپین'; }
         }
     }
 
@@ -754,9 +1129,7 @@
                     <span class="telad-policy-pill is-ok">احتمال تأیید ${toFa(v.score || 96)}٪</span>
                     <span>${toFa(v.length || [...v.text].length)} / ۱۶۰ کاراکتر</span>
                 </div>
-            </div>
-        `).join('');
-
+            </div>`).join('');
         wrap.querySelectorAll('.telad-variant-card').forEach((card) => {
             card.addEventListener('click', () => {
                 state.aiSelectedVariantIdx = Number(card.dataset.idx);
@@ -775,19 +1148,14 @@
                     <div class="telad-ai-ch-right">
                         <input type="checkbox" class="js-ai-ch-cb" value="${esc(ch.handle)}" ${checked ? 'checked' : ''}>
                         <div class="telad-ch-avatar">${esc(ch.avatar_letter || 'ت')}</div>
-                        <div class="telad-ch-meta">
-                            <strong>${esc(ch.title)}</strong>
-                            <span>${esc(ch.handle)}</span>
-                        </div>
+                        <div class="telad-ch-meta"><strong>${esc(ch.title)}</strong><span>${esc(ch.handle)}</span></div>
                     </div>
                     <div class="telad-ai-ch-left">
                         <span class="telad-cat-pill">${esc(ch.category)}</span>
                         <span class="telad-ch-stats">${fmtK(ch.members_count)} عضو | ${fmtK(ch.avg_views)} بازدید</span>
                     </div>
-                </label>
-            `;
+                </label>`;
         }).join('');
-
         wrap.querySelectorAll('.js-ai-ch-cb').forEach((cb) => {
             cb.addEventListener('change', () => {
                 if (cb.checked) state.aiSelectedHandles.add(cb.value);
@@ -799,10 +1167,9 @@
 
     function updateAISummaryBar() {
         const budget = Number(document.getElementById('ai-budget')?.value || 4000000);
-        const normalPlan = TELAD_CONFIG.plans[0] || { price_per_10k: 400000 };
+        const normalPlan = CFG.plans[0] || { price_per_10k: 400000 };
         const views = Math.round((budget / (Number(normalPlan.price_per_10k) || 400000)) * 10000);
         const chCount = state.aiSelectedHandles.size;
-
         document.getElementById('ai-summary-budget').textContent = fmtToman(budget);
         document.getElementById('ai-summary-views').textContent = fmtNum(views) + ' نمایش';
         document.getElementById('ai-summary-ch-count').textContent = toFa(chCount) + ' کانال';
@@ -814,10 +1181,7 @@
 
     document.getElementById('btn-submit-ai-campaign')?.addEventListener('click', async () => {
         const variant = state.aiVariants[state.aiSelectedVariantIdx];
-        if (!variant) {
-            toast('لطفاً ابتدا کمپین هوشمند را تولید کنید.', 'error');
-            return;
-        }
+        if (!variant) { toast('لطفاً ابتدا کمپین هوشمند را تولید کنید.', 'error'); return; }
         const btn = document.getElementById('btn-submit-ai-campaign');
         btn.disabled = true;
         btn.textContent = 'در حال ارسال خودکار...';
@@ -835,17 +1199,16 @@
                     mode: 'ai',
                     plan_slug: 'normal',
                     budget_toman: budget,
+                    placement: 'channel_post',
+                    target_type: 'channels',
+                    target_config: {},
+                    promote_type: 'channel',
                     ai_model_used: state.aiModelLabel,
                 },
             });
-            toast(res.message || 'کمپین هوشمند با موفقیت ارسال شد!', 'success');
-            if (res.is_demo && res.campaign) {
-                state.data.campaigns.unshift(res.campaign);
-                renderCampaignTables();
-            } else {
-                await loadDashboard();
-            }
-            switchTab('dashboard');
+            toast(res.message || 'کمپین هوشمند ارسال شد!', 'success');
+            await loadDashboard();
+            switchTab('campaigns');
         } catch (err) {
             toast(err.message, 'error');
         } finally {
@@ -854,7 +1217,7 @@
         }
     });
 
-    // ---------- Channel Bank View ----------
+    // ---------- Channel Bank ----------
     function renderChannelBank() {
         const grid = document.getElementById('channel-bank-grid');
         if (!grid) return;
@@ -864,17 +1227,13 @@
             const qOk = !q || (ch.title || '').toLowerCase().includes(q) || (ch.handle || '').toLowerCase().includes(q);
             return catOk && qOk;
         });
-
         grid.innerHTML = filtered.map((ch) => {
-            const added = state.manualChannels.includes(ch.handle);
+            const added = state.target.channels.includes(ch.handle);
             return `
                 <div class="telad-ch-bank-card">
                     <div class="telad-ch-bank-top">
                         <div class="telad-ch-avatar">${esc(ch.avatar_letter || 'ت')}</div>
-                        <div class="telad-ch-meta">
-                            <strong>${esc(ch.title)}</strong>
-                            <span>${esc(ch.handle)}</span>
-                        </div>
+                        <div class="telad-ch-meta"><strong>${esc(ch.title)}</strong><span>${esc(ch.handle)}</span></div>
                         <span class="telad-cat-pill" style="margin-right:auto;">${esc(ch.category)}</span>
                     </div>
                     <div class="telad-ch-bank-stats">
@@ -882,27 +1241,26 @@
                         <span>میانگین بازدید: <strong>${fmtNum(ch.avg_views)}</strong></span>
                     </div>
                     <button type="button" class="telad-btn ${added ? 'telad-btn-outline' : 'telad-btn-primary'} telad-btn-xs js-toggle-bank-ch" data-handle="${esc(ch.handle)}">
-                        ${added ? '✓ افزوده‌شده به کمپین' : '+ افزودن به کمپین دستی'}
+                        ${added ? '✓ افزوده‌شده به کمپین' : '+ افزودن به هدف‌گیری کانال'}
                     </button>
-                </div>
-            `;
+                </div>`;
         }).join('') || '<p style="color:#64748b;">کانالی با این مشخصات پیدا نشد.</p>';
-
         grid.querySelectorAll('.js-toggle-bank-ch').forEach((btn) => {
             btn.addEventListener('click', () => {
                 const h = btn.dataset.handle;
-                if (state.manualChannels.includes(h)) {
-                    state.manualChannels = state.manualChannels.filter((x) => x !== h);
+                if (state.target.channels.includes(h)) {
+                    state.target.channels = state.target.channels.filter((x) => x !== h);
                 } else {
-                    state.manualChannels.push(h);
-                    toast(`کانال ${h} به لیست هدف کمپین اضافه شد.`, 'success');
+                    state.target.channels.push(h);
+                    toast(`کانال ${h} به هدف‌گیری اضافه شد.`, 'success');
                 }
-                renderManualChips();
+                state.target.mode = 'channels';
+                renderTargetingPanel();
                 renderChannelBank();
+                updateManualPreviewAndSummary();
             });
         });
     }
-
     document.querySelectorAll('#channel-bank-categories .telad-filter-pill').forEach((p) => {
         p.addEventListener('click', () => {
             state.chBankCat = p.dataset.cat;
@@ -915,18 +1273,39 @@
         renderChannelBank();
     });
 
-    // ---------- Rial Wallet & Calculator ----------
+    // ---------- Wallet: payment methods & crypto ----------
+    function isCryptoMethod(id) {
+        return String(id).indexOf('crypto_') === 0;
+    }
+    function cryptoAssetForMethod(id) {
+        return (CFG.cryptoAssets || []).find((a) => a.method === id) || null;
+    }
+    function cryptoAmountFor(toman, asset) {
+        if (!asset) return 0;
+        const rate = Number(asset.usdRate) * Number(CFG.usdTomanRate) * (1 + Number(CFG.fxBuffer) / 100);
+        if (!rate) return 0;
+        const val = toman / rate;
+        return Number(val.toFixed(asset.precision || 2));
+    }
+    function fmtCrypto(v) {
+        return toFa(Number(v).toFixed(6).replace(/0+$/, '').replace(/\.$/, ''));
+    }
+
     function renderPaymentMethods() {
         const wrap = document.getElementById('wallet-payment-methods');
         if (!wrap) return;
-        const methods = TELAD_CONFIG.paymentMethods || [];
+        const methods = CFG.paymentMethods || [];
+        document.getElementById('wallet-payment-empty').style.display = methods.length ? 'none' : 'block';
+        if (!methods.length) { wrap.innerHTML = ''; }
+        if (!methods.find((m) => m.id === state.walletMethod)) state.walletMethod = methods.length ? methods[0].id : '';
+
         wrap.innerHTML = methods.map((m) => `
-            <label class="telad-pay-tile ${m.id === state.walletMethod ? 'is-selected' : ''}" data-method="${esc(m.id)}">
+            <label class="telad-pay-tile ${isCryptoMethod(m.id) ? 'is-crypto' : ''} ${m.id === state.walletMethod ? 'is-selected' : ''}" data-method="${esc(m.id)}">
                 ${m.badge ? `<span class="telad-pay-badge">${esc(m.badge)}</span>` : ''}
                 <input type="radio" name="wallet_pay_method" value="${esc(m.id)}" ${m.id === state.walletMethod ? 'checked' : ''}>
                 <span>${esc(m.label)}</span>
-            </label>
-        `).join('');
+                ${isCryptoMethod(m.id) ? '<small class="telad-pay-sub">واریز به کیف پول + تأیید مدیر</small>' : '<small class="telad-pay-sub">پرداخت آنی با کارت بانکی</small>'}
+            </label>`).join('');
 
         wrap.querySelectorAll('.telad-pay-tile').forEach((tile) => {
             tile.addEventListener('click', () => {
@@ -934,15 +1313,56 @@
                 renderPaymentMethods();
             });
         });
+        renderCryptoBox();
     }
+
+    function renderCryptoBox() {
+        const box = document.getElementById('wallet-crypto-box');
+        const btn = document.getElementById('btn-wallet-topup');
+        const asset = cryptoAssetForMethod(state.walletMethod);
+        if (!box) return;
+        if (asset) {
+            box.style.display = 'block';
+            document.getElementById('crypto-label').textContent = asset.label;
+            document.getElementById('crypto-network').textContent = 'شبکه ' + asset.network;
+            document.getElementById('crypto-address').textContent = asset.address;
+            if (btn) btn.textContent = 'ثبت واریز رمزارزی و ارسال برای تأیید';
+        } else {
+            box.style.display = 'none';
+            if (btn) btn.textContent = 'پرداخت آنلاین و شارژ آنی';
+        }
+        updateCryptoAmounts();
+    }
+
+    function currentWalletAmount() {
+        return Math.max(0, Number(document.getElementById('wallet-custom-amount')?.value || 0));
+    }
+
+    function updateCryptoAmounts() {
+        const asset = cryptoAssetForMethod(state.walletMethod);
+        if (!asset) return;
+        const amount = cryptoAmountFor(currentWalletAmount(), asset);
+        document.getElementById('crypto-amount').textContent = fmtCrypto(amount) + ' ' + (asset.id === 'TON' ? 'TON' : 'USDT');
+        const unitToman = Number(asset.usdRate) * Number(CFG.usdTomanRate) * (1 + Number(CFG.fxBuffer) / 100);
+        document.getElementById('crypto-rate').textContent = 'نرخ: هر واحد ≈ ' + fmtToman(unitToman);
+    }
+
+    document.getElementById('btn-copy-crypto-address')?.addEventListener('click', async () => {
+        const addr = document.getElementById('crypto-address').textContent.trim();
+        try {
+            await navigator.clipboard.writeText(addr);
+            toast('آدرس کیف‌پول کپی شد.', 'success');
+        } catch (e) {
+            window.prompt('آدرس را کپی کنید:', addr);
+        }
+    });
 
     function updateWalletCalculator(amount) {
         amount = Math.max(200000, Number(amount) || 5000000);
-        const normalPlan = TELAD_CONFIG.plans[0] || { price_per_10k: 400000 };
+        const normalPlan = CFG.plans[0] || { price_per_10k: 400000 };
         const price10k = Number(normalPlan.price_per_10k) || 400000;
         const views = Math.round((amount / price10k) * 10000);
         const cpv = Math.round(price10k / 10000);
-
         document.getElementById('calc-budget-label').textContent = 'برآورد بازدید برای ' + fmtToman(amount);
         document.getElementById('calc-views-big').textContent = fmtNum(views) + ' بازدید';
         document.getElementById('calc-cpv-line').textContent = 'میانگین هزینه هر بازدید: ' + toFa(cpv) + ' تومان';
@@ -950,7 +1370,6 @@
 
     const walletAmountInp = document.getElementById('wallet-custom-amount');
     const walletSlider = document.getElementById('wallet-calc-slider');
-
     document.querySelectorAll('#wallet-amount-presets .telad-amount-btn').forEach((btn) => {
         btn.addEventListener('click', () => {
             const amt = Number(btn.dataset.amount);
@@ -961,58 +1380,73 @@
                 b.innerHTML = (b === btn ? '<span class="check-dot">✓</span> ' : '') + fmtToman(b.dataset.amount);
             });
             updateWalletCalculator(amt);
+            updateCryptoAmounts();
         });
     });
-
     walletAmountInp?.addEventListener('input', () => {
         if (walletSlider) walletSlider.value = Math.min(50000000, Number(walletAmountInp.value) || 500000);
         updateWalletCalculator(walletAmountInp.value);
+        updateCryptoAmounts();
     });
-
     walletSlider?.addEventListener('input', () => {
         if (walletAmountInp) walletAmountInp.value = walletSlider.value;
         updateWalletCalculator(walletSlider.value);
+        updateCryptoAmounts();
     });
 
     document.getElementById('btn-wallet-topup')?.addEventListener('click', async () => {
         const btn = document.getElementById('btn-wallet-topup');
-        const amount = Number(walletAmountInp?.value || 0);
+        const amount = currentWalletAmount();
+        const isCrypto = isCryptoMethod(state.walletMethod);
+        const txh = (document.getElementById('crypto-txhash')?.value || '').trim();
+        if (amount < 200000) { toast('حداقل مبلغ شارژ ۲۰۰,۰۰۰ تومان است.', 'error'); return; }
+        if (isCrypto && !txh && !confirm('هش تراکنش وارد نشده است. در صورت واریز، هش را بعداً از بخش «سفارشات» یا تیکت ارسال کنید. ادامه می‌دهید؟')) return;
+
         btn.disabled = true;
-        btn.textContent = 'در حال اتصال به درگاه پرداخت...';
+        btn.textContent = isCrypto ? 'در حال ثبت سفارش...' : 'در حال اتصال به درگاه پرداخت...';
         try {
-            const res = await api('/wallet/topup', {
-                method: 'POST',
-                body: { amount, payment_method: state.walletMethod },
-            });
+            const res = await api('/wallet/topup', { method: 'POST', body: { amount, payment_method: state.walletMethod, tx_hash: txh } });
             if (res.redirect_url) {
                 window.location.href = res.redirect_url;
                 return;
             }
             if (res.is_demo) {
                 state.data.wallet.balance += amount;
-                state.data.transactions.unshift({
-                    id: Date.now(),
-                    type: 'deposit',
-                    amount,
-                    description: 'شارژ آنلاین کیف‌پول',
-                    payment_method: state.walletMethod,
-                    status: 'success',
-                    reference_code: 'TA-DEMO' + Math.floor(Math.random() * 9999),
-                    date_jalali: TELAD_CONFIG.todayJalali,
-                });
                 syncWalletTexts();
-                renderTransactionsTable();
-            } else {
-                await loadDashboard();
+                toast(res.message, 'success');
+                return;
             }
-            toast(res.message || 'کیف‌پول با موفقیت شارژ شد.', 'success');
+            toast(res.message || 'سفارش ثبت شد.', 'success');
+            await loadDashboard();
+            const txInput = document.getElementById('crypto-txhash');
+            if (txInput) txInput.value = '';
+            switchTab('orders');
         } catch (err) {
             toast(err.message, 'error');
         } finally {
+            renderCryptoBox();
             btn.disabled = false;
-            btn.textContent = 'پرداخت آنلاین و شارژ آنی';
         }
     });
+
+    // ---------- Transactions ----------
+    const TX_STATUS = {
+        success: { label: 'موفق', cls: 'st-active' },
+        pending: { label: 'در انتظار تأیید', cls: 'st-in_review' },
+        rejected: { label: 'رد شده', cls: 'st-declined' },
+        failed: { label: 'ناموفق', cls: 'st-declined' },
+    };
+
+    function methodLabel(t) {
+        const m = t.payment_method || '';
+        if (m === 'gateway') return 'درگاه بانکی';
+        if (m === 'crypto_ton') return 'Gram (TON)';
+        if (m === 'crypto_usdt_trc20') return 'USDT (TRC20)';
+        if (m === 'crypto_usdt_ton') return 'USDT (TON)';
+        if (m === 'wallet') return 'کیف‌پول';
+        if (m === 'admin') return 'مدیر';
+        return m;
+    }
 
     function renderTransactionsTable() {
         const tbody = document.getElementById('wallet-tx-tbody');
@@ -1022,31 +1456,35 @@
             ? list.map((t) => {
                 const pos = Number(t.amount) >= 0;
                 const sign = pos ? '+' : '-';
+                const st = TX_STATUS[t.status] || TX_STATUS.success;
                 return `
                     <tr>
                         <td>${esc(t.date_jalali || '')}</td>
-                        <td><strong>${esc(t.description)}</strong></td>
+                        <td><strong>${esc(t.description)}</strong><br><small>${esc(methodLabel(t))}${t.crypto_amount ? ' — <span dir="ltr">' + esc(t.crypto_amount) + '</span>' : ''}</small></td>
                         <td class="${pos ? 'tx-positive' : 'tx-negative'}" dir="ltr" style="text-align:right;">${sign}${fmtToman(Math.abs(t.amount))}</td>
-                        <td><span class="telad-status-pill st-active">موفق</span></td>
-                        <td><button type="button" class="telad-btn-ghost-sm js-open-invoice" data-id="${t.id}">⬇ دریافت فاکتور</button></td>
-                    </tr>
-                `;
+                        <td><span class="telad-status-pill ${st.cls}">${st.label}</span></td>
+                        <td><button type="button" class="telad-btn-ghost-sm js-open-invoice" data-id="${t.id}">رسید</button></td>
+                    </tr>`;
             }).join('')
             : '<tr><td colspan="5" style="text-align:center;color:#64748b;padding:24px;">تراکنشی ثبت نشده است.</td></tr>';
-
         tbody.querySelectorAll('.js-open-invoice').forEach((b) => {
             b.addEventListener('click', () => {
                 const tx = state.data.transactions.find((x) => x.id === Number(b.dataset.id));
                 if (!tx) return;
-                openModal('رسید رسمی تراکنش — ' + TELAD_CONFIG.brandName, `
+                const st = TX_STATUS[tx.status] || TX_STATUS.success;
+                openModal('رسید تراکنش — ' + CFG.brandName, `
                     <div style="border:1px solid #e2e8f0;border-radius:12px;padding:16px;line-height:2;">
                         <div><strong>شماره پیگیری:</strong> <code dir="ltr">${esc(tx.reference_code || 'TA-' + tx.id)}</code></div>
                         <div><strong>تاریخ:</strong> ${esc(tx.date_jalali)}</div>
                         <div><strong>شرح:</strong> ${esc(tx.description)}</div>
+                        <div><strong>روش پرداخت:</strong> ${esc(methodLabel(tx))}</div>
+                        ${tx.crypto_amount ? `<div><strong>مبلغ رمزارزی:</strong> <span dir="ltr">${esc(tx.crypto_amount)} ${esc(tx.crypto_currency || '')}</span></div>` : ''}
+                        ${tx.tx_hash ? `<div style="word-break:break-all;"><strong>هش تراکنش:</strong> <code dir="ltr" style="font-size:10px;">${esc(tx.tx_hash)}</code></div>` : ''}
+                        ${tx.gateway_ref_id ? `<div><strong>کد مرجع درگاه:</strong> <code dir="ltr">${esc(tx.gateway_ref_id)}</code></div>` : ''}
                         <div><strong>مبلغ:</strong> ${fmtToman(Math.abs(tx.amount))}</div>
-                        <div><strong>وضعیت:</strong> پرداخت / ثبت موفق</div>
+                        <div><strong>وضعیت:</strong> ${st.label}</div>
                     </div>
-                    <button type="button" class="telad-btn telad-btn-primary telad-btn-block" style="margin-top:14px;" onclick="window.print()">چاپ / ذخیره PDF فاکتور</button>
+                    <button type="button" class="telad-btn telad-btn-primary telad-btn-block" style="margin-top:14px;" onclick="window.print()">چاپ / ذخیره PDF</button>
                 `);
             });
         });
@@ -1060,7 +1498,189 @@
         });
     });
 
-    // ---------- User Settings ----------
+    // ---------- Orders (سفارشات) ----------
+    function renderOrders() {
+        const tbody = document.getElementById('orders-tbody');
+        if (!tbody) return;
+        const deposits = (state.data.transactions || []).filter((t) => t.type === 'deposit');
+        const statsEl = document.getElementById('order-stats');
+        const paid = deposits.filter((d) => d.status === 'success').reduce((s, d) => s + Math.abs(Number(d.amount)), 0);
+        const pendingCount = deposits.filter((d) => d.status === 'pending').length;
+        if (statsEl) {
+            statsEl.innerHTML = `
+                <div class="telad-card telad-order-stat"><span>کل سفارشات</span><strong>${toFa(deposits.length)}</strong></div>
+                <div class="telad-card telad-order-stat"><span>مبلغ پرداخت‌شده</span><strong>${fmtToman(paid)}</strong></div>
+                <div class="telad-card telad-order-stat is-pending"><span>در انتظار تأیید</span><strong>${toFa(pendingCount)}</strong></div>`;
+        }
+        const list = deposits.filter((d) => state.ordersFilter === 'all' || (state.ordersFilter === 'rejected' ? ['rejected', 'failed'].includes(d.status) : d.status === state.ordersFilter));
+        tbody.innerHTML = list.length
+            ? list.map((t) => {
+                const st = TX_STATUS[t.status] || TX_STATUS.success;
+                return `
+                    <tr>
+                        <td><code dir="ltr">${esc(t.reference_code)}</code></td>
+                        <td>${esc(t.date_jalali)}</td>
+                        <td>${esc(methodLabel(t))}</td>
+                        <td><strong>${fmtToman(Math.abs(t.amount))}</strong>${t.crypto_amount ? `<br><small dir="ltr">${esc(t.crypto_amount)} ${esc(t.crypto_currency || '')}</small>` : ''}</td>
+                        <td style="max-width:180px;word-break:break-all;"><small dir="ltr">${esc(t.tx_hash || t.gateway_ref_id || '—')}</small></td>
+                        <td><span class="telad-status-pill ${st.cls}">${st.label}</span></td>
+                        <td><button type="button" class="telad-btn-ghost-sm js-order-details" data-id="${t.id}">جزئیات</button></td>
+                    </tr>`;
+            }).join('')
+            : '<tr><td colspan="7" style="text-align:center;color:#64748b;padding:24px;">سفارشی در این وضعیت وجود ندارد.</td></tr>';
+
+        tbody.querySelectorAll('.js-order-details').forEach((b) => {
+            b.addEventListener('click', () => {
+                const tx = deposits.find((x) => x.id === Number(b.dataset.id));
+                if (!tx) return;
+                const st = TX_STATUS[tx.status] || TX_STATUS.success;
+                const asset = cryptoAssetForMethod(tx.payment_method);
+                openModal('سفارش ' + tx.reference_code, `
+                    <div style="line-height:2;">
+                        <div><strong>وضعیت:</strong> <span class="telad-status-pill ${st.cls}">${st.label}</span></div>
+                        <div><strong>تاریخ:</strong> ${esc(tx.date_jalali)}</div>
+                        <div><strong>روش پرداخت:</strong> ${esc(methodLabel(tx))}</div>
+                        <div><strong>مبلغ تومانی:</strong> ${fmtToman(Math.abs(tx.amount))}</div>
+                        ${tx.crypto_amount ? `<div><strong>مبلغ واریزی:</strong> <span dir="ltr">${esc(tx.crypto_amount)} ${esc(tx.crypto_currency || '')}</span></div>` : ''}
+                        ${tx.tx_hash ? `<div style="word-break:break-all;"><strong>هش تراکنش:</strong> <code dir="ltr" style="font-size:10px;">${esc(tx.tx_hash)}</code></div>` : ''}
+                        ${tx.status === 'pending' && asset ? `
+                            <p style="background:#fffbeb;border:1px solid #fde68a;border-radius:10px;padding:10px;font-size:12.5px;color:#92400e;">
+                                پس از واریز ${esc(tx.crypto_amount)} ${esc(tx.crypto_currency)} به آدرس زیر، مدیر سفارش را تأیید می‌کند:
+                                <br><code dir="ltr" style="word-break:break-all;">${esc(asset.address)}</code>
+                            </p>` : ''}
+                        ${tx.admin_note ? `<p style="color:#b91c1c;font-size:12.5px;">${esc(tx.admin_note)}</p>` : ''}
+                    </div>`);
+            });
+        });
+    }
+
+    document.querySelectorAll('#orders-filters .telad-filter-pill').forEach((p) => {
+        p.addEventListener('click', () => {
+            state.ordersFilter = p.dataset.status;
+            document.querySelectorAll('#orders-filters .telad-filter-pill').forEach((x) => x.classList.toggle('is-active', x === p));
+            renderOrders();
+        });
+    });
+
+    // ---------- Tickets ----------
+    function ticketStatusClass(s) {
+        return s === 'answered' ? 'st-active' : (s === 'closed' ? 'st-completed' : 'st-in_review');
+    }
+
+    function renderTicketList() {
+        const list = document.getElementById('ticket-list');
+        const pill = document.getElementById('ticket-count-pill');
+        const badge = document.getElementById('telad-nav-ticket-badge');
+        if (!list) return;
+        const unread = state.tickets.reduce((s, t) => s + Number(t.user_unread || 0), 0);
+        if (pill) pill.textContent = toFa(state.tickets.length);
+        if (badge) {
+            badge.textContent = toFa(unread);
+            badge.style.display = unread ? 'inline-flex' : 'none';
+        }
+        list.innerHTML = state.tickets.length
+            ? state.tickets.map((t) => `
+                <button type="button" class="telad-ticket-item ${state.activeTicketId === t.id ? 'is-active' : ''} ${Number(t.user_unread) ? 'has-unread' : ''}" data-ticket="${t.id}">
+                    <div class="telad-ticket-item-top">
+                        <strong>${esc(t.subject)}</strong>
+                        <span class="telad-status-pill ${ticketStatusClass(t.status)}">${esc(t.status_label)}</span>
+                    </div>
+                    <div class="telad-ticket-item-meta">
+                        <span>${esc(t.code)}</span><span>${esc(t.category_label)}</span><span>${esc(t.updated_jalali)}</span>
+                    </div>
+                    <p>${esc(t.last_message || '')}</p>
+                </button>`).join('')
+            : '<p class="telad-muted-sm" style="padding:12px;">هنوز تیکتی ثبت نکرده‌اید. اولین تیکت خود را از فرم روبه‌رو ثبت کنید.</p>';
+        list.querySelectorAll('.telad-ticket-item').forEach((el) => {
+            el.addEventListener('click', () => openTicket(Number(el.dataset.ticket)));
+        });
+    }
+
+    async function openTicket(id) {
+        try {
+            const res = await api('/tickets/' + id);
+            state.activeTicketId = id;
+            const t = res.ticket;
+            document.getElementById('ticket-new-form').style.display = 'none';
+            document.getElementById('ticket-thread-wrap').style.display = 'block';
+            document.getElementById('ticket-thread-subject').textContent = t.subject;
+            document.getElementById('ticket-thread-meta').textContent = `${t.code} • ${t.category_label} • اولویت: ${t.priority_label} • وضعیت: ${t.status_label}`;
+            renderThread(res.thread || []);
+            const tkt = state.tickets.find((x) => x.id === id);
+            if (tkt) tkt.user_unread = 0;
+            renderTicketList();
+            const composer = document.querySelector('.telad-ticket-composer');
+            if (composer) composer.style.display = t.status === 'closed' ? 'none' : '';
+        } catch (err) {
+            toast(err.message, 'error');
+        }
+    }
+
+    function renderThread(thread) {
+        const wrap = document.getElementById('ticket-thread');
+        wrap.innerHTML = thread.map((m) => `
+            <div class="telad-ticket-msg ${Number(m.is_admin) ? 'is-admin' : 'is-user'}">
+                <div class="telad-ticket-msg-head">
+                    <strong>${esc(m.author)}</strong>
+                    <span>${esc(m.created_jalali)} — ${esc(m.created_time)}</span>
+                </div>
+                <div class="telad-ticket-msg-body">${esc(m.message).replace(/\n/g, '<br>')}</div>
+            </div>`).join('');
+        wrap.scrollTop = wrap.scrollHeight;
+    }
+
+    document.getElementById('btn-ticket-back')?.addEventListener('click', showTicketForm);
+    document.getElementById('btn-new-ticket')?.addEventListener('click', showTicketForm);
+    function showTicketForm() {
+        state.activeTicketId = null;
+        document.getElementById('ticket-thread-wrap').style.display = 'none';
+        document.getElementById('ticket-new-form').style.display = 'block';
+        renderTicketList();
+    }
+
+    document.getElementById('ticket-new-form')?.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        if (!CFG.isLoggedIn) {
+            toast('برای ثبت تیکت باید وارد حساب کاربری شوید.', 'error');
+            return;
+        }
+        try {
+            const res = await api('/tickets', {
+                method: 'POST',
+                body: {
+                    subject: document.getElementById('ticket-subject').value,
+                    category: document.getElementById('ticket-category').value,
+                    priority: document.getElementById('ticket-priority').value,
+                    message: document.getElementById('ticket-message').value,
+                },
+            });
+            toast(res.message || 'تیکت ثبت شد.', 'success');
+            e.target.reset();
+            await loadDashboard();
+            showTicketForm();
+            if (res.ticket_id) openTicket(res.ticket_id);
+        } catch (err) {
+            toast(err.message, 'error');
+        }
+    });
+
+    document.getElementById('btn-ticket-reply')?.addEventListener('click', async () => {
+        const msg = document.getElementById('ticket-reply-text').value.trim();
+        if (!msg) { toast('متن پاسخ را بنویسید.', 'error'); return; }
+        try {
+            const res = await api(`/tickets/${state.activeTicketId}/reply`, { method: 'POST', body: { message: msg } });
+            document.getElementById('ticket-reply-text').value = '';
+            renderThread(res.thread || []);
+            toast(res.message || 'پاسخ ثبت شد.', 'success');
+            const listRes = await api('/tickets');
+            state.tickets = listRes.tickets || state.tickets;
+            renderTicketList();
+        } catch (err) {
+            toast(err.message, 'error');
+        }
+    });
+
+    // ---------- User settings ----------
     function populateUserSettings() {
         const s = state.data.user_settings || {};
         const elName = document.getElementById('set-display-name');
@@ -1096,8 +1716,28 @@
         }
     });
 
-    // ---------- Initial Boot ----------
-    renderManualChips();
+    // ---------- Payment return notice ----------
+    try {
+        const params = new URLSearchParams(window.location.search);
+        const pay = params.get('telad_pay');
+        if (pay === 'ok') {
+            toast('پرداخت با موفقیت انجام شد و کیف‌پول شارژ شد ✓', 'success');
+            switchTab('orders');
+        } else if (pay === 'failed') {
+            toast('پرداخت ناموفق بود یا توسط شما لغو شد.', 'error');
+        } else if (pay) {
+            toast('سفارش پرداخت یافت نشد.', 'error');
+        }
+        if (pay) {
+            params.delete('telad_pay');
+            params.delete('order');
+            const qs = params.toString();
+            window.history.replaceState({}, '', window.location.pathname + (qs ? '?' + qs : ''));
+        }
+    } catch (e) {}
+
+    // ---------- Boot ----------
+    setPlacement('channel_post');
     updateManualPreviewAndSummary();
     renderPaymentMethods();
     updateWalletCalculator(5000000);
