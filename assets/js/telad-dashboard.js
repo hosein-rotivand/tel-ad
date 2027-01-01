@@ -6,7 +6,6 @@
         return;
     }
 
-    // Telegram Mini App SDK handshake
     if (window.Telegram && window.Telegram.WebApp) {
         try {
             window.Telegram.WebApp.ready();
@@ -21,7 +20,8 @@
     // ---------- State ----------
     const state = {
         activeTab: root.dataset.initialTab || 'dashboard',
-        createMode: 'manual',
+        createMode: 'ai',
+        previewTab: 'live',
         chartMetric: 'views',
         dashFilter: 'all',
         allCampFilter: 'all',
@@ -34,8 +34,9 @@
         promoteType: 'channel',
         mediaKind: 'photo',
         media: { kind: '', url: '', tgId: '', name: '', uploading: false, previewUrl: '' },
+        chan: { manual: null, ai: null },
         target: {
-            mode: 'channels', // channels placement: channels | topics | language
+            mode: 'channels',
             channels: ['@varzesh3', '@digiato', '@tech_iran'],
             exclude_channels: [],
             topics: [],
@@ -52,7 +53,6 @@
         aiSelectedVariantIdx: 0,
         aiChannels: [],
         aiSelectedHandles: new Set(),
-        aiModelLabel: 'هوش مصنوعی تل‌اد',
         tickets: [],
         activeTicketId: null,
         data: {
@@ -98,6 +98,13 @@
     function fileSize(bytes) {
         const mb = bytes / 1024 / 1024;
         return toFa(mb >= 1 ? mb.toFixed(1) : (bytes / 1024).toFixed(0)) + (mb >= 1 ? ' MB' : ' KB');
+    }
+    function debounce(fn, ms) {
+        let t;
+        return function (...args) {
+            clearTimeout(t);
+            t = setTimeout(() => fn.apply(this, args), ms);
+        };
     }
 
     function toast(msg, type = 'info') {
@@ -175,15 +182,12 @@
             renderTransactionsTable();
             renderOrders();
             renderChannelBank();
-            renderAIModelsDropdown();
             populateUserSettings();
             renderTicketList();
             updateCryptoAmounts();
 
             const sendMode = document.getElementById('summary-send-mode');
             if (sendMode) sendMode.textContent = payload.mode && payload.mode !== 'demo' ? 'ثبت خودکار با API' : 'ثبت آزمایشی (دمو)';
-
-            if (state.aiVariants.length === 0) triggerAIGeneration(true);
         } catch (err) {
             toast(err.message, 'error');
         }
@@ -196,16 +200,12 @@
 
     function renderKPIs() {
         const k = state.data.kpis || {};
-        const elAct = document.getElementById('kpi-active-campaigns');
-        const elViews = document.getElementById('kpi-weekly-views');
-        const elVT = document.getElementById('kpi-views-trend');
-        const elConv = document.getElementById('kpi-conversions');
-        const elCT = document.getElementById('kpi-conversions-trend');
-        if (elAct) elAct.textContent = toFa(k.active_campaigns || 0) + ' کمپین';
-        if (elViews) elViews.textContent = fmtNum(k.weekly_views || 0);
-        if (elVT) elVT.textContent = k.views_trend || '۰٪';
-        if (elConv) elConv.textContent = fmtNum(k.conversions || 0);
-        if (elCT) elCT.textContent = k.conversions_trend || '۰٪';
+        const set = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
+        set('kpi-active-campaigns', toFa(k.active_campaigns || 0) + ' کمپین');
+        set('kpi-weekly-views', fmtNum(k.weekly_views || 0));
+        set('kpi-views-trend', k.views_trend || '۰٪');
+        set('kpi-conversions', fmtNum(k.conversions || 0));
+        set('kpi-conversions-trend', k.conversions_trend || '۰٪');
     }
 
     // ---------- Chart ----------
@@ -240,7 +240,7 @@
             const gy = padT + (g / 4) * plotH;
             const gVal = Math.round(maxVal * (1 - g / 4));
             const gLabel = state.chartMetric === 'spend' ? fmtShortToman(gVal) : fmtK(gVal);
-            gridSvg += `<line x1="${padL}" y1="${gy}" x2="${W - padR}" y2="${gy}" stroke="#e2e8f0" stroke-dasharray="3 3" stroke-width="1"/>`;
+            gridSvg += `<line x1="${padL}" y1="${gy}" x2="${W - padR}" y2="${gy}" stroke="#e6ebf1" stroke-dasharray="3 3" stroke-width="1"/>`;
             gridSvg += `<text x="${padL - 8}" y="${gy + 4}" text-anchor="end" font-size="11" fill="#94a3b8">${gLabel}</text>`;
         }
         let xLabelsSvg = '', dotsSvg = '';
@@ -252,7 +252,7 @@
             <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" style="width:100%;height:100%;display:block;overflow:visible;">
                 <defs>
                     <linearGradient id="teladAreaGrad" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="0%" stop-color="#229ed9" stop-opacity="0.28"/>
+                        <stop offset="0%" stop-color="#229ed9" stop-opacity="0.26"/>
                         <stop offset="100%" stop-color="#229ed9" stop-opacity="0.01"/>
                     </linearGradient>
                 </defs>
@@ -390,7 +390,7 @@
         if (cloneBtn) {
             const c = state.data.campaigns.find((x) => x.id === Number(cloneBtn.dataset.id));
             if (c) {
-                document.getElementById('manual-target-handle').value = c.target_handle || '';
+                document.getElementById('manual-target-handle').value = (c.target_handle || '').replace(/^@/, '');
                 document.getElementById('manual-campaign-title').value = c.title;
                 document.getElementById('manual-ad-text').value = c.ad_text;
                 state.target.channels = Array.isArray(c.target_channels) && c.target_channels.length ? [...c.target_channels] : [];
@@ -400,6 +400,7 @@
                 closeModal();
                 switchTab('create');
                 setCreateMode('manual');
+                lookupHandle('manual');
             }
             return;
         }
@@ -508,28 +509,35 @@
         renderCampaignTables();
     });
 
-    // ---------- Create Mode Switcher ----------
+    // ---------- Create Mode ----------
     function setCreateMode(mode) {
-        state.createMode = mode;
-        document.querySelectorAll('#telad-mode-switcher .telad-mode-btn').forEach((b) => b.classList.toggle('is-active', b.dataset.mode === mode));
-        document.getElementById('telad-manual-panel')?.classList.toggle('is-active', mode === 'manual');
-        document.getElementById('telad-ai-panel')?.classList.toggle('is-active', mode === 'ai');
+        state.createMode = mode === 'manual' ? 'manual' : 'ai';
+        document.querySelectorAll('#telad-mode-switcher .telad-mode-btn').forEach((b) => b.classList.toggle('is-active', b.dataset.mode === state.createMode));
+        document.getElementById('telad-ai-panel')?.classList.toggle('is-active', state.createMode === 'ai');
+        document.getElementById('telad-manual-panel')?.classList.toggle('is-active', state.createMode === 'manual');
+        const sum = document.getElementById('manual-summary-card');
+        if (sum) sum.style.display = state.createMode === 'manual' ? '' : 'none';
+        renderMock();
     }
     document.querySelectorAll('#telad-mode-switcher .telad-mode-btn').forEach((btn) => {
         btn.addEventListener('click', () => setCreateMode(btn.dataset.mode));
     });
 
-    // ---------- Placement & Promote Type ----------
+    // ---------- Placement (shared pills) ----------
+    const TARGET_TAGS = { channels: 'هدف: کانال‌ها', users: 'هدف: کاربران تلگرام', bots: 'هدف: ربات‌ها', search: 'هدف: کلمات جستجو' };
     function setPlacement(pid) {
         state.placement = PLACEMENTS[pid] ? pid : 'channel_post';
-        root.querySelectorAll('#placement-grid .telad-placement-card').forEach((c) => c.classList.toggle('is-selected', c.dataset.placement === state.placement));
+        root.querySelectorAll('#placement-grid .telad-place-pill').forEach((c) => {
+            const on = c.dataset.placement === state.placement;
+            c.classList.toggle('is-selected', on);
+            c.setAttribute('aria-selected', on ? 'true' : 'false');
+        });
         const tag = document.getElementById('target-type-tag');
-        const tmap = { channels: 'هدف: کانال‌ها', users: 'هدف: کاربران تلگرام', bots: 'هدف: ربات‌ها', search: 'هدف: کلمات جستجو' };
-        if (tag) tag.textContent = tmap[PLACEMENTS[state.placement].target] || '';
+        if (tag) tag.textContent = TARGET_TAGS[PLACEMENTS[state.placement].target] || '';
         renderTargetingPanel();
         updateManualPreviewAndSummary();
     }
-    root.querySelectorAll('#placement-grid .telad-placement-card').forEach((card) => {
+    root.querySelectorAll('#placement-grid .telad-place-pill').forEach((card) => {
         card.addEventListener('click', () => setPlacement(card.dataset.placement));
     });
 
@@ -546,7 +554,69 @@
         b.addEventListener('click', () => setPromoteType(b.dataset.type));
     });
 
-    // ---------- Targeting Panel ----------
+    // ---------- Destination channel lookup ----------
+    function cleanHandleInput(v) {
+        return String(v || '').trim().replace(/^https?:\/\//i, '').replace(/^t\.me\//i, '').replace(/^@/, '').replace(/^s\//i, '');
+    }
+
+    function renderHandleCard(which) {
+        const card = document.getElementById(which + '-handle-card');
+        if (!card) return;
+        const info = state.chan[which];
+        if (!info) { card.innerHTML = ''; card.className = 'telad-handle-card'; return; }
+        if (info.loading) {
+            card.className = 'telad-handle-card is-loading';
+            card.innerHTML = '<span class="telad-handle-spinner"></span><span>در حال دریافت اطلاعات کانال از تلگرام...</span>';
+            return;
+        }
+        if (!info.ok) {
+            card.className = 'telad-handle-card is-error';
+            card.innerHTML = `<span class="telad-hc-err">⚠ ${esc(info.message || 'اطلاعات کانال پیدا نشد.')}</span>`;
+            return;
+        }
+        const c = info.channel || {};
+        const letter = (c.title || 'ت').trim().charAt(0);
+        card.className = 'telad-handle-card is-ok';
+        card.innerHTML = `
+            <div class="telad-hc-avatar">${c.photo_url ? `<img src="${esc(c.photo_url)}" alt="" referrerpolicy="no-referrer" onerror="this.remove()">` : ''}<span>${esc(letter)}</span></div>
+            <div class="telad-hc-meta">
+                <strong>${esc(c.title || c.handle)}</strong>
+                <span dir="ltr">${esc(c.username ? '@' + c.username : c.channel_id || '')}</span>
+            </div>
+            <span class="telad-hc-badge">${c.is_bot ? 'ربات' : (Number(c.is_private) ? 'کانال خصوصی' : 'کانال عمومی')} ✓</span>`;
+    }
+
+    async function lookupHandle(which) {
+        const input = document.getElementById(which + '-target-handle');
+        if (!input) return;
+        const raw = cleanHandleInput(input.value);
+        if (raw.length < 4) {
+            state.chan[which] = null;
+            renderHandleCard(which);
+            renderMock();
+            return;
+        }
+        const handle = /^\+/.test(raw) ? 'https://t.me/' + raw : '@' + raw;
+        state.chan[which] = { loading: true };
+        renderHandleCard(which);
+        try {
+            const res = await api('/targeting/channel-info?handle=' + encodeURIComponent(handle));
+            state.chan[which] = res;
+        } catch (err) {
+            state.chan[which] = { ok: false, message: err.message };
+        }
+        renderHandleCard(which);
+        updateManualPreviewAndSummary();
+    }
+    const debouncedLookup = debounce((which) => lookupHandle(which), 650);
+    ['manual', 'ai'].forEach((which) => {
+        const inp = document.getElementById(which + '-target-handle');
+        if (!inp) return;
+        inp.addEventListener('input', () => debouncedLookup(which));
+        inp.addEventListener('blur', () => lookupHandle(which));
+    });
+
+    // ---------- Targeting panel (manual) ----------
     function chipsEditor(list, key, placeholder, max) {
         return `
             <div class="telad-chips-box">
@@ -555,7 +625,7 @@
                 </div>
                 <div class="telad-chips-actions">
                     <input type="text" dir="ltr" data-chip-input="${key}" placeholder="${esc(placeholder)}" class="telad-chip-input" maxlength="${max || 100}">
-                    ${key === 'channels' ? '<button type="button" class="telad-btn-ghost-sm" id="btn-open-channel-picker">+ انتخاب از بانک کانال‌ها</button>' : ''}
+                    ${key === 'channels' ? '<button type="button" class="telad-btn-ghost-sm" id="btn-open-channel-picker">+ از بانک کانال‌ها</button>' : ''}
                 </div>
             </div>`;
     }
@@ -576,7 +646,7 @@
         if (TARGETING_LISTS.topics && TARGETING_LISTS.topics.length) {
             return checkboxTiles(TARGETING_LISTS.topics, state.target.topics, 'topics', 'name', 'id');
         }
-        return '<p class="telad-muted-sm">لیست رسمی موضوعات تلگرام پس از اتصال «پل سرور خارج» به‌صورت خودکار از Telegram Ads دریافت و نمایش داده می‌شود. تا آن زمان می‌توانید از کانال‌های مشخص یا زبان استفاده کنید.</p>';
+        return '<p class="telad-muted-sm">لیست رسمی موضوعات پس از اتصال «پل سرور خارج» خودکار دریافت می‌شود. تا آن زمان از کانال‌های مشخص یا زبان استفاده کنید.</p>';
     }
 
     function renderTargetingPanel() {
@@ -588,22 +658,22 @@
         if (tt === 'channels') {
             panel.innerHTML = `
                 <div class="telad-seg telad-seg-sm" id="target-mode-seg">
-                    <button type="button" class="${t.mode === 'channels' ? 'is-active' : ''}" data-mode="channels">کانال‌های مشخص (پیشنهادی)</button>
-                    <button type="button" class="${t.mode === 'topics' ? 'is-active' : ''}" data-mode="topics">بر اساس موضوع</button>
-                    <button type="button" class="${t.mode === 'language' ? 'is-active' : ''}" data-mode="language">بر اساس زبان</button>
+                    <button type="button" class="${t.mode === 'channels' ? 'is-active' : ''}" data-mode="channels">کانال‌های مشخص</button>
+                    <button type="button" class="${t.mode === 'topics' ? 'is-active' : ''}" data-mode="topics">موضوع</button>
+                    <button type="button" class="${t.mode === 'language' ? 'is-active' : ''}" data-mode="language">زبان</button>
                 </div>
                 ${t.mode === 'channels' ? `
-                    <p class="telad-muted-sm">آیدی کانال عمومی (@username) یا لینک دعوت کانال خصوصی (t.me/+...) را وارد کنید — حداکثر ۱۰۰ کانال.</p>
-                    ${chipsEditor(t.channels, 'channels', '@channel + Enter')}
-                    <details class="telad-advanced"><summary>کانال‌های استثنا (تبلیغ در آن‌ها نمایش داده نشود)</summary>${chipsEditor(t.exclude_channels, 'exclude_channels', '@channel + Enter')}</details>
+                    <p class="telad-muted-sm">آیدی کانال عمومی یا لینک دعوت کانال خصوصی (t.me/+...) — حداکثر ۱۰۰ کانال</p>
+                    ${chipsEditor(t.channels, 'channels', 'username + Enter')}
+                    <details class="telad-advanced"><summary>کانال‌های استثنا</summary>${chipsEditor(t.exclude_channels, 'exclude_channels', 'username + Enter')}</details>
                 ` : ''}
                 ${t.mode === 'topics' ? `<div class="telad-sub-label">موضوعات هدف</div>${topicsBlock()}` : ''}
                 ${t.mode === 'language' || t.mode === 'topics' ? `<div class="telad-sub-label">زبان کانال‌ها</div>${checkboxTiles(TARGETING_LISTS.languages || [], t.languages, 'languages', 'name', 'code')}` : ''}
             `;
         } else if (tt === 'users') {
             panel.innerHTML = `
-                <p class="telad-muted-sm">جایگاه‌های «فید خبری» و «بنر ویدیویی» به کاربران تلگرام (نه کانال‌های مشخص) نمایش داده می‌شوند.</p>
-                <div class="telad-sub-label">کشورها (حداکثر ۸ مورد)</div>
+                <p class="telad-muted-sm">نمایش به کاربران تلگرام (نه کانال‌های مشخص)</p>
+                <div class="telad-sub-label">کشورها</div>
                 ${checkboxTiles((TARGETING_LISTS.countries || []).slice(0, 12), t.countries, 'countries', 'name', 'code')}
                 <div class="telad-sub-label">زبان‌ها</div>
                 ${checkboxTiles(TARGETING_LISTS.languages || [], t.languages, 'languages', 'name', 'code')}
@@ -621,18 +691,18 @@
                         </select>
                     </div>
                 </div>
-                <details class="telad-advanced"><summary>مخاطبان شبیه کاربران کانال‌های خاص (اختیاری)</summary>
-                    ${chipsEditor(t.audience_channels, 'audience_channels', '@channel + Enter')}
+                <details class="telad-advanced"><summary>مخاطبان شبیه کاربران کانال‌های خاص</summary>
+                    ${chipsEditor(t.audience_channels, 'audience_channels', 'username + Enter')}
                 </details>
             `;
         } else if (tt === 'bots') {
             panel.innerHTML = `
-                <p class="telad-muted-sm">آیدی ربات‌هایی که تبلیغ در چت آن‌ها نمایش داده می‌شود را وارد کنید (مثلاً @mybot).</p>
-                ${chipsEditor(t.bots, 'bots', '@bot + Enter')}
+                <p class="telad-muted-sm">آیدی ربات‌هایی که تبلیغ در چت آن‌ها نمایش داده می‌شود (مثلاً weather_bot)</p>
+                ${chipsEditor(t.bots, 'bots', 'bot_username + Enter')}
             `;
         } else if (tt === 'search') {
             panel.innerHTML = `
-                <p class="telad-muted-sm">تبلیغ زمانی نمایش داده می‌شود که کاربر یکی از این عبارات را در جستجوی تلگرام وارد کند (حداکثر ۱۰ عبارت، هر کدام تا ۵۰ کاراکتر).</p>
+                <p class="telad-muted-sm">عبارت‌هایی که کاربر در جستجوی تلگرام وارد می‌کند (تا ۱۰ مورد، هر کدام تا ۵۰ کاراکتر)</p>
                 ${chipsEditor(t.search_queries, 'search_queries', 'کلمه کلیدی + Enter', 50)}
             `;
         }
@@ -670,7 +740,7 @@
                     val = '@' + val.replace(/^@/, '');
                 }
                 const arr = state.target[key] || (state.target[key] = []);
-                const max = key === 'search_queries' ? 10 : (key === 'channels' ? 100 : 100);
+                const max = key === 'search_queries' ? 10 : 100;
                 if (arr.length >= max) {
                     toast('حداکثر ' + toFa(max) + ' مورد مجاز است.', 'error');
                     return;
@@ -730,8 +800,134 @@
         });
     }
 
-    // ---------- Manual preview / summary ----------
-    const inpHandle = document.getElementById('manual-target-handle');
+    // ---------- Live Telegram preview (shared) ----------
+    const PREVIEW_META = {
+        channel_post: { host: 'کانال رسمی خبر ورزشی', sub: '۲۰۴K اعضا · ۱٬۲۰۵ آنلاین', normal: 'نتایج زنده و مهم‌ترین اخبار امروز در کانال رسمی خبر ورزشی منتشر شد. برای مشاهده گزارش کامل وارد لینک خبر شوید.', btn: 'مشاهده کانال' },
+        news_feed: { host: 'اخبار پیشنهادی تلگرام', sub: 'برای شما', normal: 'اخبار فناوری: معرفی نسل جدید گوشی‌های هوشمند و بررسی کامل دوربین‌ها در این هفته.', btn: 'مشاهده' },
+        bot_banner: { host: '@weather_bot', sub: 'ربات · ۸۹۲٬۴۱۲ کاربر', normal: 'سلام! برای دریافت وضعیت آب‌وهوای شهر خود، نام شهر را ارسال کنید.', btn: 'باز کردن' },
+        search_result: { host: 'جستجو در تلگرام', sub: 'کانال‌ها و رسانه‌های عمومی', normal: 'نتایج جستجو برای کانال‌ها، گروه‌ها، ربات‌ها و رسانه‌های عمومی...', btn: 'مشاهده' },
+        video_banner: { host: 'ویدیوهای تلگرام', sub: 'در حال پخش', normal: '▶ ویدیوی پربازدید — گزارش کامل مسابقات هفته (۰۲:۴۵)', btn: 'باز کردن' },
+    };
+
+    const SAMPLE = {
+        title: 'فروشگاه آنلاین مهر',
+        username: 'mehr_shop',
+        text: 'جشنواره پایان فصل فروشگاه مهر شروع شد! تا ۵۰٪ تخفیف روی لباس، کیف و اکسسوری. همین حالا سفارش دهید.',
+        btn: 'مشاهده کانال',
+    };
+
+    function currentHandle(which) {
+        const inp = document.getElementById(which + '-target-handle');
+        const raw = cleanHandleInput(inp?.value || '');
+        const info = state.chan[which];
+        const ok = info && info.ok && info.channel;
+        return {
+            raw,
+            title: ok ? (info.channel.title || raw) : raw,
+            username: ok ? (info.channel.username || raw) : raw,
+            photo: ok ? (info.channel.photo_url || '') : '',
+            isBot: /bot$/i.test(raw) || !!(ok && info.channel.is_bot),
+        };
+    }
+
+    function mockHtml(data) {
+        const mode = state.placement;
+        const meta = PREVIEW_META[mode] || PREVIEW_META.channel_post;
+        const letter = (data.title || 'ت').trim().charAt(0);
+        const avatar = data.photo ? `<img src="${esc(data.photo)}" alt="" referrerpolicy="no-referrer" onerror="this.remove()">` : `<span>${esc(letter)}</span>`;
+        const media = state.previewTab === 'live' && state.createMode === 'manual' && state.media.previewUrl && state.mediaKind !== 'website_photo'
+            ? (state.mediaKind === 'video' ? `<video src="${esc(state.media.previewUrl)}" muted playsinline autoplay loop></video>` : `<img src="${esc(state.media.previewUrl)}" alt="">`)
+            : '';
+        const hostAvatar = mode === 'bot_banner' ? '<span>🤖</span>' : (mode === 'news_feed' ? '<span>📰</span>' : (mode === 'search_result' ? '<span>🔍</span>' : (mode === 'video_banner' ? '<span>🎬</span>' : avatar)));
+        const searchBar = mode === 'search_result'
+            ? `<div class="ta-search"><span class="ta-search-ico">🔍</span><span>${esc(data.searchQuery || 'آموزش زبان')}</span></div><div class="ta-search-cap">نتیجه تبلیغاتی</div>`
+            : '';
+        const btnLabel = data.isBot ? 'شروع ربات' : (data.btnLabel || meta.btn);
+        const adBtnIcon = data.isBot ? '▶' : '↗';
+        return `
+        <div class="ta-mock" data-mode="${esc(mode)}">
+            <div class="ta-phone">
+                <div class="ta-mock-top">
+                    <span class="ta-back">‹</span>
+                    <div class="ta-mock-avatar">${hostAvatar}</div>
+                    <div class="ta-mock-title"><strong>${esc(mode === 'channel_post' && data.live ? (data.title || meta.host) : meta.host)}</strong><span>${esc(meta.sub)}</span></div>
+                    <span class="ta-more">⋮</span>
+                </div>
+                <div class="ta-mock-chat">
+                    ${searchBar}
+                    <div class="ta-normal">${esc(meta.normal)}<span class="ta-time">9:43</span></div>
+                    <div class="ta-ad">
+                        <div class="ta-ad-head">
+                            <div class="ta-ad-avatar">${avatar}</div>
+                            <div class="ta-ad-who">
+                                <strong>${esc(data.title || 'عنوان کانال')}</strong>
+                                <span>${data.username ? esc('@' + String(data.username).replace(/^@/, '')) + ' · ' : ''}تبلیغ</span>
+                            </div>
+                            <span class="ta-ad-tag">Ad</span>
+                        </div>
+                        ${media ? `<div class="ta-ad-media">${media}</div>` : ''}
+                        <p class="ta-ad-text">${esc(data.text || 'متن تبلیغ شما دقیقاً به همین شکل نمایش داده می‌شود...')}</p>
+                        <div class="ta-ad-btn"><span>${esc(btnLabel)}</span><span class="ta-ad-btn-ico">${adBtnIcon}</span></div>
+                    </div>
+                </div>
+            </div>
+        </div>`;
+    }
+
+    function renderMock() {
+        const stage = document.getElementById('telad-mock');
+        if (!stage) return;
+        const mode = state.placement;
+        const pl = PLACEMENTS[mode] || {};
+        const label = document.getElementById('preview-placement-label');
+        if (label) label.textContent = pl.label || '';
+
+        if (state.previewTab === 'sample') {
+            stage.innerHTML = mockHtml({ title: SAMPLE.title, username: SAMPLE.username, photo: '', text: SAMPLE.text, btnLabel: SAMPLE.btn, live: true });
+            return;
+        }
+
+        if (state.createMode === 'ai') {
+            const h = currentHandle('ai');
+            const variant = state.aiVariants[state.aiSelectedVariantIdx];
+            const goal = (document.getElementById('ai-goal')?.value || '').trim();
+            stage.innerHTML = mockHtml({
+                title: h.title,
+                username: h.username,
+                photo: h.photo,
+                isBot: h.isBot,
+                live: true,
+                text: variant ? variant.text : (goal ? 'هدف شما: ' + goal : 'هدف یا زمینه کاری را بنویسید و «ساخت متن تبلیغ» را بزنید تا پیش‌نمایش زنده همین‌جا ساخته شود...'),
+            });
+            return;
+        }
+
+        const h = currentHandle('manual');
+        const website = state.promoteType === 'website';
+        const siteName = (document.getElementById('manual-website-name')?.value || '').trim();
+        const btnKey = document.getElementById('manual-website-button')?.value || '';
+        let hostname = '';
+        try { hostname = new URL(document.getElementById('manual-promote-url')?.value || '').hostname.replace(/^www\./, ''); } catch (e) {}
+        stage.innerHTML = mockHtml({
+            title: website ? (siteName || 'وب‌سایت شما') : h.title,
+            username: website ? hostname : h.username,
+            photo: website ? '' : h.photo,
+            isBot: !website && h.isBot,
+            live: true,
+            btnLabel: website ? ((CFG.buttons || {})[btnKey] || 'مشاهده') : '',
+            text: document.getElementById('manual-ad-text')?.value || '',
+        });
+    }
+
+    document.querySelectorAll('#preview-tabs button').forEach((b) => {
+        b.addEventListener('click', () => {
+            state.previewTab = b.dataset.ptab;
+            document.querySelectorAll('#preview-tabs button').forEach((x) => x.classList.toggle('is-active', x === b));
+            renderMock();
+        });
+    });
+
+    // ---------- Manual: preview/summary ----------
     const inpText = document.getElementById('manual-ad-text');
     const inpBudget = document.getElementById('manual-budget');
     const inpUrl = document.getElementById('manual-promote-url');
@@ -741,28 +937,11 @@
     function getSelectedManualPlan() {
         return CFG.plans.find((p) => p.slug === state.manualPlanSlug) || CFG.plans[0];
     }
-
     function currentBudget() {
         return Math.max(0, Number(inpBudget?.value || 0));
     }
 
-    const PREVIEW_META = {
-        channel_post: { avatar: 'و', host: 'کانال رسمی خبر ورزشی', sub: '۲۰۴K اعضا', normal: 'نتایج زنده و مهم‌ترین اخبار امروز در کانال رسمی خبر ورزشی منتشر شد.', btn: 'مشاهده کانال' },
-        news_feed: { avatar: '📰', host: 'اخبار پیشنهادی تلگرام', sub: 'برای شما', normal: 'اخبار فناوری: معرفی نسل جدید گوشی‌های هوشمند و بررسی کامل دوربین‌ها در این هفته.', btn: 'مشاهده' },
-        bot_banner: { avatar: '🤖', host: '@weather_bot', sub: 'ربات', normal: 'سلام! برای دریافت وضعیت آب‌وهوای شهر خود، نام شهر را ارسال کنید.', btn: 'باز کردن' },
-        search_result: { avatar: '🔍', host: 'جستجو در تلگرام', sub: 'نتیجه تبلیغاتی', normal: 'نتیجه جستجو برای کانال‌ها، گروه‌ها و رسانه‌های عمومی...', btn: 'مشاهده' },
-        video_banner: { avatar: '🎬', host: 'ویدیوهای تلگرام', sub: 'در حال پخش', normal: '▶ ویدیوی پربازدید — گزارش کامل مسابقات هفته (۰۲:۴۵)', btn: 'باز کردن' },
-    };
-
     function updateManualPreviewAndSummary() {
-        const handle = (inpHandle?.value || '').trim() || '@myshop_channel';
-        const validHandle = /^@[a-zA-Z0-9_]{4,}$/.test(handle);
-        const hPill = document.getElementById('manual-handle-status');
-        if (hPill) {
-            hPill.textContent = validHandle ? '✓ معتبر' : 'آیدی باید با @ و حداقل ۴ کاراکتر انگلیسی باشد';
-            hPill.classList.toggle('is-invalid', !validHandle);
-        }
-
         const text = inpText?.value || '';
         const len = [...text].length;
         const counter = document.getElementById('manual-char-counter');
@@ -771,9 +950,6 @@
             counter.classList.toggle('is-over', len > 160);
         }
         const isSearch = state.placement === 'search_result';
-        const optionalNote = document.getElementById('manual-text-optional-note');
-        if (optionalNote) optionalNote.textContent = isSearch ? '(برای جایگاه جستجو اختیاری است)' : '';
-
         const hasNl = /[\r\n]/.test(text);
         const hasFa = /[\u0600-\u06FF]/.test(text);
         const hasBanned = /(bit\.ly|tinyurl\.com|b2n\.ir|شرط\s*بندی|قمار|کازینو)/i.test(text);
@@ -782,43 +958,27 @@
         const cNl = document.getElementById('check-no-nl');
         const cLang = document.getElementById('check-lang');
         const cRule = document.getElementById('check-rules');
-        if (cNl) { cNl.className = 'telad-policy-pill ' + (!hasNl ? 'is-ok' : 'is-err'); cNl.textContent = !hasNl ? '✓ بدون خط اضافه' : '✕ خط اضافه (Enter) مجاز نیست'; }
+        if (cNl) { cNl.className = 'telad-policy-pill ' + (!hasNl ? 'is-ok' : 'is-err'); cNl.textContent = !hasNl ? '✓ بدون خط اضافه' : '✕ خط اضافه مجاز نیست'; }
         if (cLang) { cLang.className = 'telad-policy-pill ' + (hasFa || isSearch || !len ? 'is-ok' : 'is-err'); cLang.textContent = (hasFa || isSearch || !len) ? '✓ زبان هماهنگ' : '✕ متن فارسی وارد کنید'; }
         if (cRule) { cRule.className = 'telad-policy-pill ' + (policyOk ? 'is-ok' : 'is-err'); cRule.textContent = policyOk ? '✓ تأیید قوانین تلگرام' : '✕ نیازمند اصلاح متن'; }
 
-        // Telegram mock
-        const meta = PREVIEW_META[state.placement] || PREVIEW_META.channel_post;
-        const mock = document.getElementById('tg-mock');
-        if (mock) mock.dataset.mode = state.placement;
-        document.getElementById('preview-placement-label').textContent = (PLACEMENTS[state.placement] || {}).label || '';
-        document.getElementById('preview-host-avatar').textContent = meta.avatar;
-        document.getElementById('preview-host-channel').textContent = meta.host;
-        document.getElementById('preview-host-sub').textContent = meta.sub;
-        document.getElementById('preview-normal-bubble').querySelector('p').textContent = meta.normal;
-
-        const prevHandle = document.getElementById('preview-ad-handle');
-        const prevText = document.getElementById('preview-ad-text');
-        const prevBtn = document.getElementById('preview-ad-btn');
-        const destLabel = state.promoteType === 'website' ? ((inpWebsiteName?.value || '').trim() || 'example.com') : handle;
-        if (prevHandle) prevHandle.textContent = state.promoteType === 'website' ? (inpWebsiteName?.value || 'وب‌سایت شما') : handle;
-        if (prevText) prevText.textContent = text || 'متن تبلیغ شما دقیقاً به همین شکل نمایش داده می‌شود...';
-        if (prevBtn) prevBtn.textContent = state.promoteType === 'website' ? ((CFG.buttons || {})[inpButton?.value] || 'مشاهده') : (destLabel.startsWith('@') && PLACEMENTS[state.placement] && PLACEMENTS[state.placement].target === 'bots' ? 'شروع ربات' : 'مشاهده کانال');
-
-        // Summary
         const budget = currentBudget();
         const plan = getSelectedManualPlan();
         const price10k = Number(plan.price_per_10k) || 400000;
         const estViews = Math.round((budget / price10k) * 10000);
-        const cpm = Math.round(price10k / 10);
-        document.getElementById('summary-est-views').textContent = '~' + fmtNum(estViews) + ' نمایش';
-        document.getElementById('summary-cpm').textContent = fmtToman(cpm);
-        document.getElementById('summary-total-toman').textContent = fmtToman(budget);
-        document.getElementById('summary-placement').textContent = (PLACEMENTS[state.placement] || {}).label || '';
+        const set = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
+        set('summary-est-views', '~' + fmtNum(estViews) + ' نمایش');
+        set('summary-cpm', fmtToman(Math.round(price10k / 10)));
+        set('summary-total-toman', fmtToman(budget));
+        set('summary-placement', (PLACEMENTS[state.placement] || {}).label || '');
 
         updateCryptoAmounts();
+        renderMock();
     }
 
-    [inpHandle, inpText, inpBudget, inpUrl, inpWebsiteName].forEach((el) => el && el.addEventListener('input', updateManualPreviewAndSummary));
+    ['manual-ad-text', 'manual-budget', 'manual-promote-url', 'manual-website-name'].forEach((id) => {
+        document.getElementById(id)?.addEventListener('input', updateManualPreviewAndSummary);
+    });
     inpButton && inpButton.addEventListener('change', updateManualPreviewAndSummary);
 
     document.querySelectorAll('#manual-speed-grid .telad-speed-card').forEach((card) => {
@@ -837,7 +997,7 @@
         });
     });
 
-    // ---------- Media upload ----------
+    // ---------- Media upload (compact) ----------
     function setMediaKind(kind, silent) {
         state.mediaKind = kind;
         root.querySelectorAll('#media-kind-seg button').forEach((b) => b.classList.toggle('is-active', b.dataset.kind === kind));
@@ -846,14 +1006,12 @@
         const hint = document.getElementById('media-hint');
         if (hint) {
             hint.textContent = kind === 'video'
-                ? 'ویدیو MP4 — مدت ۳ تا ۶۰ ثانیه و حجم حداکثر ۲۰ مگابایت'
+                ? 'MP4، ۳ تا ۶۰ ثانیه، حداکثر ۲۰MB'
                 : kind === 'website_photo'
-                    ? 'لوگوی سایت: JPEG/PNG مربعی با حداقل ۱۵۰×۱۵۰ پیکسل (تا ۱ مگابایت)'
-                    : 'تصویر ۱۶:۹ با عرض حداقل ۶۴۰ پیکسل (مثلاً ۱۲۸۰×۷۲۰) و حداکثر ۵ مگابایت';
+                    ? 'لوگوی سایت JPEG/PNG مربعی، حداکثر ۱MB'
+                    : '۱۶:۹ با عرض حداقل ۶۴۰ پیکسل، حداکثر ۵MB';
         }
-        if (state.media.previewUrl) {
-            resetMedia();
-        }
+        if (state.media.previewUrl) resetMedia();
     }
     root.querySelectorAll('#media-kind-seg button').forEach((b) => {
         b.addEventListener('click', () => setMediaKind(b.dataset.kind));
@@ -866,18 +1024,16 @@
         if (prev) { prev.style.display = 'none'; prev.innerHTML = ''; }
         const inner = document.getElementById('media-upload-inner');
         if (inner) inner.style.display = '';
-        document.getElementById('media-status').innerHTML = '';
-        const mockMedia = document.getElementById('preview-media');
-        if (mockMedia) { mockMedia.style.display = 'none'; mockMedia.innerHTML = ''; }
+        const status = document.getElementById('media-status');
+        if (status) status.innerHTML = '';
+        renderMock();
     }
 
     function validateMediaFile(file) {
         const kind = state.mediaKind;
         const limits = CFG.uploadLimits || { photo: 5 * 1024 * 1024, video: 20 * 1024 * 1024, website_photo: 1024 * 1024 };
         const max = limits[kind] || limits.photo;
-        if (file.size > max) {
-            return 'حجم فایل (' + fileSize(file.size) + ') بیشتر از حد مجاز ' + fileSize(max) + ' است.';
-        }
+        if (file.size > max) return 'حجم فایل (' + fileSize(file.size) + ') بیشتر از حد مجاز ' + fileSize(max) + ' است.';
         if (kind === 'video') {
             if (!/video\/mp4|video\/quicktime/.test(file.type) && !/\.mp4$/i.test(file.name)) return 'ویدیو باید در قالب MP4 باشد.';
             return '';
@@ -889,17 +1045,10 @@
     function showMediaPreview(url, kind) {
         const prev = document.getElementById('media-preview');
         if (!prev) return;
-        prev.innerHTML = kind === 'video'
-            ? `<video src="${esc(url)}" muted controls playsinline></video>`
-            : `<img src="${esc(url)}" alt="پیش‌نمایش">`;
+        prev.innerHTML = kind === 'video' ? `<video src="${esc(url)}" muted playsinline></video>` : `<img src="${esc(url)}" alt="پیش‌نمایش">`;
         prev.style.display = 'flex';
         const inner = document.getElementById('media-upload-inner');
         if (inner) inner.style.display = 'none';
-        const mockMedia = document.getElementById('preview-media');
-        if (mockMedia && kind !== 'website_photo') {
-            mockMedia.innerHTML = kind === 'video' ? `<video src="${esc(url)}" muted playsinline autoplay loop></video>` : `<img src="${esc(url)}" alt="">`;
-            mockMedia.style.display = 'block';
-        }
     }
 
     async function uploadMedia(file) {
@@ -912,6 +1061,7 @@
         state.media.previewUrl = URL.createObjectURL(file);
         state.media.uploading = true;
         showMediaPreview(state.media.previewUrl, kind);
+        renderMock();
 
         const status = document.getElementById('media-status');
         const progWrap = document.getElementById('media-progress');
@@ -941,14 +1091,14 @@
                     state.media.tgId = data.telegram_media_id || '';
                     const label = kind === 'video' ? 'ویدیو' : (kind === 'website_photo' ? 'لوگوی سایت' : 'تصویر');
                     status.innerHTML = data.ok
-                        ? `<span class="telad-ok-text">✓ ${label} آپلود شد (${fileSize(file.size)})${data.is_demo ? ' — حالت دمو' : ''}</span> <button type="button" class="telad-btn-ghost-sm" id="btn-remove-media">حذف</button>`
+                        ? `<span class="telad-ok-text">✓ ${label} آپلود شد (${fileSize(file.size)})${data.is_demo ? ' — دمو' : ''}</span> <button type="button" class="telad-btn-ghost-sm" id="btn-remove-media">حذف</button>`
                         : `<span class="telad-err-text">⚠ ${esc(data.error || data.message || 'آپلود تلگرام ناموفق')}</span> <button type="button" class="telad-btn-ghost-sm" id="btn-remove-media">حذف</button>`;
-                    if (state.media.url && !data.is_demo) showMediaPreview(state.media.url, kind);
                 } else {
                     status.innerHTML = `<span class="telad-err-text">✕ ${esc(data.message || 'آپلود ناموفق بود.')}</span>`;
                     state.media = { kind: '', url: '', tgId: '', name: '', uploading: false, previewUrl: state.media.previewUrl };
                 }
                 document.getElementById('btn-remove-media')?.addEventListener('click', resetMedia);
+                renderMock();
                 resolve();
             };
             xhr.onerror = () => {
@@ -979,20 +1129,18 @@
         });
     }
 
-    // ---------- AI name suggester ----------
+    // ---------- AI name suggester (manual) ----------
     document.getElementById('btn-suggest-names')?.addEventListener('click', async () => {
         const btn = document.getElementById('btn-suggest-names');
         const box = document.getElementById('manual-name-suggestions');
         btn.disabled = true;
-        btn.textContent = 'در حال ایده‌پردازی...';
+        const old = btn.textContent;
+        btn.textContent = '...';
         try {
+            const h = currentHandle('manual');
             const res = await api('/ai/suggest-names', {
                 method: 'POST',
-                body: {
-                    handle: inpHandle?.value || '@myshop_channel',
-                    topic: inpText?.value || '',
-                    model_id: document.getElementById('ai-model-selector')?.value || '',
-                },
+                body: { handle: h.raw ? '@' + h.raw : '@myshop_channel', topic: inpText?.value || '' },
             });
             box.innerHTML = (res.names || []).map((n) => `<button type="button" class="telad-name-chip">${esc(n)}</button>`).join('');
             box.style.display = 'flex';
@@ -1006,7 +1154,7 @@
             toast(err.message, 'error');
         } finally {
             btn.disabled = false;
-            btn.textContent = '✨ پیشنهاد نام با AI';
+            btn.textContent = old;
         }
     });
 
@@ -1023,10 +1171,15 @@
             audience_channels: t.audience_channels,
             device: t.device,
         };
-        // channels placement
         if (t.mode === 'channels') return { exclude_channels: t.exclude_channels };
         if (t.mode === 'topics') return { topics: t.topics, languages: t.languages.length === 1 ? t.languages : [] };
         return { languages: t.languages.length ? t.languages : ['fa'] };
+    }
+
+    function handleValue(which) {
+        const raw = cleanHandleInput(document.getElementById(which + '-target-handle')?.value || '');
+        if (!raw) return '';
+        return /^\+/.test(raw) ? 'https://t.me/' + raw : '@' + raw;
     }
 
     document.getElementById('btn-submit-manual-campaign')?.addEventListener('click', async () => {
@@ -1038,7 +1191,7 @@
         const time = (document.getElementById('manual-activate-time')?.value || '00:00').split(':');
         const body = {
             title: document.getElementById('manual-campaign-title')?.value || '',
-            target_handle: inpHandle?.value || '',
+            target_handle: handleValue('manual'),
             ad_text: inpText?.value || '',
             mode: 'manual',
             plan_slug: state.manualPlanSlug,
@@ -1064,6 +1217,7 @@
         };
 
         btn.disabled = true;
+        const old = btn.textContent;
         btn.textContent = 'در حال ثبت و ارسال به Telegram Ads...';
         try {
             const res = await api('/campaigns', { method: 'POST', body });
@@ -1075,50 +1229,60 @@
             toast(err.message, 'error');
         } finally {
             btn.disabled = false;
-            btn.textContent = 'پرداخت و اجرای خودکار تبلیغ';
+            btn.textContent = old;
         }
     });
 
-    // ---------- AI Auto Mode ----------
-    function renderAIModelsDropdown() {
-        const sel = document.getElementById('ai-model-selector');
-        if (!sel) return;
-        const models = state.data.ai_models || [];
-        if (!models.length) { sel.style.display = 'none'; return; }
-        sel.style.display = 'inline-block';
-        sel.innerHTML = models.map((m) => `<option value="${esc(m.id)}">مدل AI: ${esc(m.label)}</option>`).join('');
+    // ---------- AI Mode ----------
+    function updateAISummaryBar() {
+        const budget = Number(document.getElementById('ai-budget')?.value || 4000000);
+        const normalPlan = CFG.plans[0] || { price_per_10k: 400000 };
+        const views = Math.round((budget / (Number(normalPlan.price_per_10k) || 400000)) * 10000);
+        const chCount = state.aiSelectedHandles.size;
+        document.getElementById('ai-summary-budget').textContent = fmtToman(budget);
+        document.getElementById('ai-summary-views').textContent = fmtNum(views);
+        document.getElementById('ai-summary-ch-count').textContent = toFa(chCount);
+        document.getElementById('ai-selected-channels-count').textContent = toFa(chCount) + ' کانال منتخب';
     }
 
-    async function triggerAIGeneration(silent = false) {
+    async function triggerAIGeneration() {
         const btn = document.getElementById('btn-generate-ai-campaign');
-        const handle = document.getElementById('ai-target-handle')?.value || '@academy_farsi';
-        const goal = document.getElementById('ai-goal')?.value || 'جذب عضو واقعی';
+        const goal = (document.getElementById('ai-goal')?.value || '').trim();
         const budget = Number(document.getElementById('ai-budget')?.value || 4000000);
-        const modelId = document.getElementById('ai-model-selector')?.value || '';
-        if (btn && !silent) { btn.disabled = true; btn.textContent = 'در حال تولید با هوش مصنوعی...'; }
+        if (goal.length < 3) {
+            toast('ابتدا هدف یا زمینه کاری تبلیغ را بنویسید.', 'error');
+            document.getElementById('ai-goal')?.focus();
+            return;
+        }
+        btn.disabled = true;
+        const old = btn.innerHTML;
+        btn.innerHTML = '<span class="telad-btn-spinner"></span> در حال نوشتن متن‌ها...';
         try {
-            const res = await api('/ai/generate', { method: 'POST', body: { handle, goal, budget, model_id: modelId } });
+            const res = await api('/ai/generate', { method: 'POST', body: { handle: handleValue('ai'), goal, budget } });
             state.aiVariants = res.variants || [];
             state.aiSelectedVariantIdx = 0;
             state.aiChannels = res.channels || [];
             state.aiSelectedHandles = new Set(state.aiChannels.map((c) => c.handle));
-            state.aiModelLabel = res.model_label || 'هوش مصنوعی تل‌اد';
-            const badge = document.getElementById('ai-model-used-badge');
-            if (badge) badge.textContent = state.aiModelLabel;
             renderAIVariants();
             renderAIChannels();
             updateAISummaryBar();
-            if (!silent) toast('۳ متن تبلیغاتی و کانال‌های هدف تولید شد.', 'success');
+            renderMock();
+            toast('متن‌های تبلیغاتی و کانال‌های هدف آماده شدند.', 'success');
         } catch (err) {
-            if (!silent) toast(err.message, 'error');
+            toast(err.message, 'error');
         } finally {
-            if (btn && !silent) { btn.disabled = false; btn.textContent = '✨ تولید هوشمند کمپین'; }
+            btn.disabled = false;
+            btn.innerHTML = old;
         }
     }
 
     function renderAIVariants() {
         const wrap = document.getElementById('ai-variants-list');
         if (!wrap) return;
+        if (!state.aiVariants.length) {
+            wrap.innerHTML = '<p class="telad-muted-sm">پس از نوشتن هدف و زدن دکمه بالا، ۳ متن پیشنهادی اینجا نمایش داده می‌شود.</p>';
+            return;
+        }
         wrap.innerHTML = state.aiVariants.map((v, idx) => `
             <div class="telad-variant-card ${idx === state.aiSelectedVariantIdx ? 'is-selected' : ''}" data-idx="${idx}">
                 <div class="telad-variant-top">
@@ -1126,14 +1290,15 @@
                     <p>${esc(v.text)}</p>
                 </div>
                 <div class="telad-variant-foot">
-                    <span class="telad-policy-pill is-ok">احتمال تأیید ${toFa(v.score || 96)}٪</span>
-                    <span>${toFa(v.length || [...v.text].length)} / ۱۶۰ کاراکتر</span>
+                    <span class="telad-policy-pill is-ok">مناسب قوانین تلگرام</span>
+                    <span>${toFa([...v.text].length)} / ۱۶۰</span>
                 </div>
             </div>`).join('');
         wrap.querySelectorAll('.telad-variant-card').forEach((card) => {
             card.addEventListener('click', () => {
                 state.aiSelectedVariantIdx = Number(card.dataset.idx);
                 renderAIVariants();
+                renderMock();
             });
         });
     }
@@ -1152,10 +1317,10 @@
                     </div>
                     <div class="telad-ai-ch-left">
                         <span class="telad-cat-pill">${esc(ch.category)}</span>
-                        <span class="telad-ch-stats">${fmtK(ch.members_count)} عضو | ${fmtK(ch.avg_views)} بازدید</span>
+                        <span class="telad-ch-stats">${fmtK(ch.members_count)} عضو</span>
                     </div>
                 </label>`;
-        }).join('');
+        }).join('') || '<p class="telad-muted-sm">کانال پیشنهادی‌ای یافت نشد.</p>';
         wrap.querySelectorAll('.js-ai-ch-cb').forEach((cb) => {
             cb.addEventListener('change', () => {
                 if (cb.checked) state.aiSelectedHandles.add(cb.value);
@@ -1165,45 +1330,44 @@
         });
     }
 
-    function updateAISummaryBar() {
-        const budget = Number(document.getElementById('ai-budget')?.value || 4000000);
-        const normalPlan = CFG.plans[0] || { price_per_10k: 400000 };
-        const views = Math.round((budget / (Number(normalPlan.price_per_10k) || 400000)) * 10000);
-        const chCount = state.aiSelectedHandles.size;
-        document.getElementById('ai-summary-budget').textContent = fmtToman(budget);
-        document.getElementById('ai-summary-views').textContent = fmtNum(views) + ' نمایش';
-        document.getElementById('ai-summary-ch-count').textContent = toFa(chCount) + ' کانال';
-        document.getElementById('ai-selected-channels-count').textContent = toFa(chCount) + ' کانال منتخب';
-    }
-
-    document.getElementById('btn-generate-ai-campaign')?.addEventListener('click', () => triggerAIGeneration(false));
+    document.getElementById('btn-generate-ai-campaign')?.addEventListener('click', triggerAIGeneration);
     document.getElementById('ai-budget')?.addEventListener('input', updateAISummaryBar);
+    document.getElementById('ai-goal')?.addEventListener('input', debounce(renderMock, 250));
+    document.querySelectorAll('#ai-goal-chips button').forEach((b) => {
+        b.addEventListener('click', () => {
+            const ta = document.getElementById('ai-goal');
+            ta.value = b.dataset.goal;
+            ta.focus();
+            renderMock();
+        });
+    });
 
     document.getElementById('btn-submit-ai-campaign')?.addEventListener('click', async () => {
         const variant = state.aiVariants[state.aiSelectedVariantIdx];
-        if (!variant) { toast('لطفاً ابتدا کمپین هوشمند را تولید کنید.', 'error'); return; }
+        if (!variant) { toast('ابتدا با نوشتن هدف، متن‌های تبلیغ را بسازید.', 'error'); return; }
+        const handle = handleValue('ai');
+        if (!handle) { toast('آیدی کانال یا ربات مقصد را وارد کنید.', 'error'); return; }
         const btn = document.getElementById('btn-submit-ai-campaign');
         btn.disabled = true;
+        const old = btn.textContent;
         btn.textContent = 'در حال ارسال خودکار...';
         try {
-            const handle = document.getElementById('ai-target-handle')?.value || '@academy_farsi';
-            const goal = document.getElementById('ai-goal')?.value || 'جذب عضو واقعی';
+            const goal = document.getElementById('ai-goal').value.trim();
             const budget = Number(document.getElementById('ai-budget')?.value || 4000000);
             const res = await api('/campaigns', {
                 method: 'POST',
                 body: {
-                    title: 'کمپین هوشمند ' + goal + ' (' + handle + ')',
+                    title: 'کمپین هوشمند — ' + goal.slice(0, 50),
                     target_handle: handle,
                     ad_text: variant.text,
-                    target_channels: [...state.aiSelectedHandles],
+                    target_channels: state.placement === 'channel_post' ? [...state.aiSelectedHandles] : [],
                     mode: 'ai',
                     plan_slug: 'normal',
                     budget_toman: budget,
-                    placement: 'channel_post',
-                    target_type: 'channels',
+                    placement: state.placement,
+                    target_type: PLACEMENTS[state.placement].target,
                     target_config: {},
                     promote_type: 'channel',
-                    ai_model_used: state.aiModelLabel,
                 },
             });
             toast(res.message || 'کمپین هوشمند ارسال شد!', 'success');
@@ -1213,7 +1377,7 @@
             toast(err.message, 'error');
         } finally {
             btn.disabled = false;
-            btn.textContent = 'تأیید و ارسال خودکار به تلگرام ادز';
+            btn.textContent = old;
         }
     });
 
@@ -1241,7 +1405,7 @@
                         <span>میانگین بازدید: <strong>${fmtNum(ch.avg_views)}</strong></span>
                     </div>
                     <button type="button" class="telad-btn ${added ? 'telad-btn-outline' : 'telad-btn-primary'} telad-btn-xs js-toggle-bank-ch" data-handle="${esc(ch.handle)}">
-                        ${added ? '✓ افزوده‌شده به کمپین' : '+ افزودن به هدف‌گیری کانال'}
+                        ${added ? '✓ افزوده‌شده به هدف‌گیری' : '+ افزودن به هدف‌گیری کانال'}
                     </button>
                 </div>`;
         }).join('') || '<p style="color:#64748b;">کانالی با این مشخصات پیدا نشد.</p>';
@@ -1296,7 +1460,6 @@
         if (!wrap) return;
         const methods = CFG.paymentMethods || [];
         document.getElementById('wallet-payment-empty').style.display = methods.length ? 'none' : 'block';
-        if (!methods.length) { wrap.innerHTML = ''; }
         if (!methods.find((m) => m.id === state.walletMethod)) state.walletMethod = methods.length ? methods[0].id : '';
 
         wrap.innerHTML = methods.map((m) => `
@@ -1498,7 +1661,7 @@
         });
     });
 
-    // ---------- Orders (سفارشات) ----------
+    // ---------- Orders ----------
     function renderOrders() {
         const tbody = document.getElementById('orders-tbody');
         if (!tbody) return;
@@ -1738,6 +1901,10 @@
 
     // ---------- Boot ----------
     setPlacement('channel_post');
+    setCreateMode('ai');
+    renderAIVariants();
+    renderAIChannels();
+    updateAISummaryBar();
     updateManualPreviewAndSummary();
     renderPaymentMethods();
     updateWalletCalculator(5000000);

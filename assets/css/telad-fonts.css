@@ -1,0 +1,31 @@
+/* TelAd v1.0.0 — Iranian Sans font (site-wide, RTL) */
+
+@font-face {
+    font-family: 'TelAdFont';
+    src: url('../fonts/IranianSans.woff2') format('woff2'),
+         url('../fonts/IranianSans.ttf') format('truetype');
+    font-weight: 100 900;
+    font-style: normal;
+    font-display: swap;
+    unicode-range: U+0000-00FF, U+0600-06FF, U+2000-206F, U+FB50-FDFF, U+FE70-FEFF;
+}
+
+html body,
+body,
+button,
+input,
+select,
+textarea,
+.telad-app,
+.telad-app *,
+.telad-admin-wrap,
+.telad-admin-wrap *,
+.telad-tg-mock,
+.telad-tg-mock * {
+    font-family: 'TelAdFont', 'Vazirmatn', Tahoma, 'Segoe UI', Arial, sans-serif !important;
+}
+
+code, pre, kbd, .telad-addr-row code {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace !important;
+    font-feature-settings: normal;
+}

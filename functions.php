@@ -127,16 +127,16 @@ function telad_is_dashboard_view() {
  */
 function telad_enqueue_assets() {
     wp_enqueue_style(
-        'telad-vazirmatn',
-        'https://fonts.googleapis.com/css2?family=Vazirmatn:wght@300;400;500;600;700;800&display=swap',
+        'telad-fonts',
+        TELAD_URI . '/assets/css/telad-fonts.css',
         array(),
-        null
+        TELAD_VERSION
     );
 
     wp_enqueue_style(
         'telad-base',
         TELAD_URI . '/assets/css/telad-base.css',
-        array( 'telad-vazirmatn' ),
+        array( 'telad-fonts' ),
         TELAD_VERSION
     );
 
@@ -153,7 +153,7 @@ function telad_enqueue_dashboard_assets() {
     wp_enqueue_style(
         'telad-dashboard',
         TELAD_URI . '/assets/css/telad-dashboard.css',
-        array( 'telad-vazirmatn' ),
+        array( 'telad-fonts' ),
         TELAD_VERSION
     );
 

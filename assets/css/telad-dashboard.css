@@ -28,7 +28,7 @@
     --ta-radius-sm: 10px;
     --ta-shadow: 0 1px 3px rgba(15, 23, 42, 0.04), 0 1px 2px rgba(15, 23, 42, 0.02);
 
-    font-family: 'Vazirmatn', system-ui, -apple-system, Tahoma, sans-serif;
+    font-family: 'TelAdFont', system-ui, -apple-system, Tahoma, sans-serif;
     direction: rtl;
     background: var(--ta-bg);
     color: var(--ta-text);
@@ -2629,4 +2629,1572 @@
     .telad-app .telad-mobile-bottom-nav { grid-template-columns: repeat(5, 1fr) !important; }
     .telad-app .telad-mnav-item { font-size: 10px; }
     .telad-app .telad-mnav-item svg { width: 19px; height: 19px; }
+}
+
+/* =========================================================================
+   v1.0.0 — Round 2: Minimal 3D design system + new create wizard
+   (placement pills, steps, handle card, goal chips, compact upload,
+   live Telegram preview, summary card). Appended so it overrides above.
+   ========================================================================= */
+
+.telad-app {
+    --ta-bg: #f5f7fb;
+    --ta-border: #e4e9f2;
+    --ta-border-strong: #d6deea;
+    --ta-radius: 18px;
+    --ta-radius-sm: 12px;
+    --ta-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 1px 2px rgba(15, 23, 42, 0.04), 0 10px 24px -14px rgba(15, 23, 42, 0.14);
+    --ta-shadow-pop: inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 2px 4px rgba(15, 23, 42, 0.05), 0 18px 36px -16px rgba(15, 23, 42, 0.25);
+    --ta-btn-face: linear-gradient(180deg, #ffffff 0%, #f3f6fa 55%, #edf1f7 100%);
+    --ta-btn-edge: #d8e0eb;
+    --ta-input-bg: #fbfcfe;
+}
+
+/* ---------- 3D minimal buttons ---------- */
+.telad-app .telad-btn,
+.telad-app .telad-icon-btn {
+    position: relative;
+    border-radius: 12px;
+    background: var(--ta-btn-face);
+    border: 1px solid var(--ta-btn-edge);
+    color: var(--ta-text-2);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.95), 0 2px 0 var(--ta-btn-edge), 0 5px 12px -6px rgba(15, 23, 42, 0.22);
+    transition: transform 0.12s ease, box-shadow 0.12s ease, filter 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+    -webkit-tap-highlight-color: transparent;
+}
+
+.telad-app .telad-btn:hover:not(:disabled),
+.telad-app .telad-icon-btn:hover:not(:disabled) {
+    transform: translateY(-1px);
+    border-color: var(--ta-primary);
+    color: var(--ta-primary-dark);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.95), 0 3px 0 var(--ta-btn-edge), 0 9px 18px -8px rgba(15, 23, 42, 0.24);
+}
+
+.telad-app .telad-btn:active:not(:disabled),
+.telad-app .telad-icon-btn:active:not(:disabled) {
+    transform: translateY(2px);
+    box-shadow: inset 0 1px 2px rgba(15, 23, 42, 0.08), 0 0 0 var(--ta-btn-edge);
+}
+
+.telad-app .telad-btn:focus-visible,
+.telad-app .telad-icon-btn:focus-visible,
+.telad-app .telad-place-pill:focus-visible,
+.telad-app .telad-mode-btn:focus-visible {
+    outline: none;
+    box-shadow: 0 0 0 3px rgba(34, 158, 217, 0.28);
+}
+
+.telad-app .telad-btn-primary {
+    background: linear-gradient(180deg, #3cb4ea 0%, #229ed9 48%, #1d8cc0 100%);
+    border-color: #1a80b2;
+    color: #ffffff;
+    text-shadow: 0 1px 0 rgba(0, 0, 0, 0.12);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.38), inset 0 -2px 0 rgba(0, 0, 0, 0.07), 0 2px 0 #156f9a, 0 8px 18px -8px rgba(34, 158, 217, 0.7);
+}
+
+.telad-app .telad-btn-primary:hover:not(:disabled) {
+    background: linear-gradient(180deg, #4dbcf0 0%, #29a8e4 48%, #2095cb 100%);
+    border-color: #1a80b2;
+    color: #ffffff;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.38), inset 0 -2px 0 rgba(0, 0, 0, 0.07), 0 3px 0 #156f9a, 0 12px 22px -9px rgba(34, 158, 217, 0.75);
+}
+
+.telad-app .telad-btn-primary:active:not(:disabled) {
+    box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.12), 0 0 0 #156f9a;
+}
+
+.telad-app .telad-btn-ai {
+    background: linear-gradient(180deg, #7c83f6 0%, #5b5df0 48%, #4b4bdc 100%);
+    border-color: #4343c9;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.32), inset 0 -2px 0 rgba(0, 0, 0, 0.08), 0 2px 0 #3a3ab5, 0 10px 22px -9px rgba(79, 70, 229, 0.75);
+}
+
+.telad-app .telad-btn-ai:hover:not(:disabled) {
+    background: linear-gradient(180deg, #8a90f8 0%, #6669f3 48%, #5454e2 100%);
+    border-color: #4343c9;
+    color: #ffffff;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.32), inset 0 -2px 0 rgba(0, 0, 0, 0.08), 0 3px 0 #3a3ab5, 0 14px 26px -10px rgba(79, 70, 229, 0.8);
+}
+
+.telad-app .telad-btn-ai:active:not(:disabled) {
+    box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.14), 0 0 0 #3a3ab5;
+}
+
+.telad-app .telad-btn:disabled {
+    opacity: 0.7;
+    cursor: not-allowed;
+    filter: saturate(0.75);
+}
+
+.telad-app .telad-btn.is-loading {
+    pointer-events: none;
+}
+
+.telad-app .telad-btn-spinner {
+    display: inline-block;
+    width: 15px;
+    height: 15px;
+    border-radius: 50%;
+    border: 2px solid rgba(255, 255, 255, 0.45);
+    border-top-color: #ffffff;
+    animation: ta-spin 0.7s linear infinite;
+    vertical-align: -2px;
+}
+
+@keyframes ta-spin {
+    to { transform: rotate(360deg); }
+}
+
+/* ---------- Cards & inputs: soft 3D ---------- */
+.telad-app .telad-card {
+    border-radius: var(--ta-radius);
+    border: 1px solid var(--ta-border);
+    background: linear-gradient(180deg, #ffffff 0%, #ffffff 70%, #fcfdff 100%);
+    box-shadow: var(--ta-shadow);
+    padding: 20px 22px;
+    transition: box-shadow 0.2s ease;
+}
+
+.telad-app .telad-input,
+.telad-app .telad-input-with-unit input,
+.telad-app .telad-input-with-icon input,
+.telad-app textarea,
+.telad-app select.telad-input {
+    background: var(--ta-input-bg);
+    border: 1px solid var(--ta-border-strong);
+    border-radius: 12px;
+    box-shadow: inset 0 1px 2px rgba(15, 23, 42, 0.06), inset 0 -1px 0 rgba(255, 255, 255, 0.6);
+    transition: border-color 0.15s ease, box-shadow 0.15s ease, background 0.15s ease;
+    color: var(--ta-text);
+}
+
+.telad-app .telad-input:focus,
+.telad-app .telad-input-with-unit input:focus,
+.telad-app .telad-input-with-icon input:focus,
+.telad-app textarea:focus,
+.telad-app select.telad-input:focus {
+    outline: none;
+    background: #ffffff;
+    border-color: var(--ta-primary);
+    box-shadow: inset 0 1px 2px rgba(15, 23, 42, 0.03), 0 0 0 4px rgba(34, 158, 217, 0.14);
+}
+
+.telad-app .telad-input-with-unit:focus-within {
+    border-radius: 12px;
+    box-shadow: 0 0 0 4px rgba(34, 158, 217, 0.14);
+}
+
+.telad-app .telad-form-group label,
+.telad-app label {
+    font-weight: 700;
+    color: var(--ta-text-2);
+}
+
+.telad-app .telad-field-inline-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+    gap: 14px;
+    margin-top: 14px;
+}
+
+.telad-app .telad-field-inline-grid label {
+    display: block;
+    font-size: 12.5px;
+    margin-bottom: 6px;
+    color: var(--ta-text-2);
+}
+
+.telad-app .telad-field-inline-grid .telad-input,
+.telad-app .telad-field-inline-grid input:not([type="checkbox"]),
+.telad-app .telad-field-inline-grid select {
+    width: 100%;
+}
+
+.telad-app .telad-field-btn {
+    display: flex;
+    align-items: flex-end;
+}
+
+.telad-app .telad-mt {
+    display: block;
+    margin-top: 16px;
+    margin-bottom: 6px;
+    font-size: 12.5px;
+}
+
+/* ---------- Segmented controls: 3D ---------- */
+.telad-app .telad-seg {
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    padding: 4px;
+    border-radius: 13px;
+    background: #eef2f7;
+    border: 1px solid var(--ta-border);
+    box-shadow: inset 0 1px 3px rgba(15, 23, 42, 0.08);
+}
+
+.telad-app .telad-seg button {
+    border: 1px solid transparent;
+    background: transparent;
+    border-radius: 10px;
+    font-family: inherit;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--ta-muted);
+    padding: 7px 14px;
+    cursor: pointer;
+    transition: all 0.14s ease;
+}
+
+.telad-app .telad-seg button:hover {
+    color: var(--ta-text);
+}
+
+.telad-app .telad-seg button.is-active {
+    background: var(--ta-btn-face);
+    border-color: var(--ta-btn-edge);
+    color: var(--ta-text);
+    box-shadow: inset 0 1px 0 #ffffff, 0 1px 0 #d5dde8, 0 3px 6px -3px rgba(15, 23, 42, 0.2);
+}
+
+.telad-app .telad-seg-sm button {
+    font-size: 12.5px;
+    padding: 6px 12px;
+}
+
+/* ---------- Page header of create ---------- */
+.telad-app .telad-create-header {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+}
+
+.telad-app .telad-page-heading h1 {
+    margin: 0 0 4px;
+    font-size: 22px;
+    font-weight: 800;
+    letter-spacing: -0.01em;
+    color: var(--ta-text);
+}
+
+.telad-app .telad-page-sub {
+    margin: 0;
+    color: var(--ta-muted);
+    font-size: 13.5px;
+}
+
+.telad-app .telad-header-controls {
+    display: flex;
+    gap: 10px;
+    align-items: center;
+    flex-wrap: wrap;
+}
+
+/* Mode switcher (AI default) */
+.telad-app .telad-mode-switcher {
+    display: inline-flex;
+    padding: 4px;
+    gap: 4px;
+    border-radius: 14px;
+    background: #eef2f7;
+    border: 1px solid var(--ta-border);
+    box-shadow: inset 0 1px 3px rgba(15, 23, 42, 0.08);
+}
+
+.telad-app .telad-mode-btn {
+    padding: 8px 16px;
+    border: 1px solid transparent;
+    border-radius: 11px;
+    font-size: 13.5px;
+    color: var(--ta-muted);
+}
+
+.telad-app .telad-mode-btn.is-active {
+    border-color: var(--ta-btn-edge);
+    box-shadow: inset 0 1px 0 #ffffff, 0 1px 0 #d5dde8, 0 4px 10px -4px rgba(15, 23, 42, 0.22);
+}
+
+.telad-app .telad-mode-btn.is-active[data-mode="ai"] {
+    background: linear-gradient(180deg, #f2f3ff 0%, #e6e8ff 100%);
+    border-color: #c9cdfa;
+    color: var(--ta-ai);
+}
+
+/* ---------- Placement pills ---------- */
+.telad-app .telad-place-pills {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin: 18px 0 20px;
+    padding-bottom: 4px;
+}
+
+.telad-app .telad-place-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 9px;
+    padding: 8px 14px 8px 10px;
+    border-radius: 14px;
+    background: var(--ta-btn-face);
+    border: 1px solid var(--ta-btn-edge);
+    color: var(--ta-text-2);
+    font-family: inherit;
+    font-size: 13px;
+    cursor: pointer;
+    white-space: nowrap;
+    box-shadow: inset 0 1px 0 #ffffff, 0 2px 0 var(--ta-btn-edge), 0 5px 12px -7px rgba(15, 23, 42, 0.22);
+    transition: transform 0.12s ease, box-shadow 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+    -webkit-tap-highlight-color: transparent;
+}
+
+.telad-app .telad-place-ico {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 30px;
+    height: 30px;
+    border-radius: 10px;
+    background: linear-gradient(180deg, #ffffff, #eef3f9);
+    border: 1px solid var(--ta-border);
+    font-size: 15px;
+    box-shadow: inset 0 1px 0 #ffffff, 0 1px 2px rgba(15, 23, 42, 0.08);
+}
+
+.telad-app .telad-place-pill strong {
+    font-weight: 700;
+}
+
+.telad-app .telad-place-pill:hover {
+    transform: translateY(-1px);
+    border-color: #b9d7ea;
+    color: var(--ta-text);
+}
+
+.telad-app .telad-place-pill:active {
+    transform: translateY(1px);
+    box-shadow: inset 0 1px 2px rgba(15, 23, 42, 0.08);
+}
+
+.telad-app .telad-place-pill.is-selected {
+    background: linear-gradient(180deg, #e9f6fd 0%, #dff1fb 100%);
+    border-color: #9fd3ee;
+    color: #0b6f9c;
+    box-shadow: inset 0 1px 0 #ffffff, 0 2px 0 #bfe3f4, 0 8px 16px -8px rgba(34, 158, 217, 0.55);
+}
+
+.telad-app .telad-place-pill.is-selected .telad-place-ico {
+    background: linear-gradient(180deg, #ffffff, #e3f3fc);
+    border-color: #b4ddf2;
+}
+
+.telad-app .telad-target-tag {
+    margin-inline-start: auto;
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--ta-ai);
+    background: var(--ta-ai-soft);
+    border: 1px solid #d9dcfb;
+    border-radius: 999px;
+    padding: 5px 12px;
+    white-space: nowrap;
+}
+
+.telad-app .telad-target-tag:empty {
+    display: none;
+}
+
+/* ---------- Create layout ---------- */
+.telad-app .telad-create-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 400px;
+    gap: 22px;
+    align-items: start;
+}
+
+.telad-app .telad-create-form-col {
+    min-width: 0;
+}
+
+.telad-app .telad-preview-col {
+    position: sticky;
+    top: 20px;
+    min-width: 0;
+}
+
+/* ---------- Steps ---------- */
+.telad-app .telad-card.telad-step {
+    padding: 20px 22px;
+    position: relative;
+    overflow: visible;
+}
+
+.telad-app .telad-step-head {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    margin-bottom: 16px;
+}
+
+.telad-app .telad-step-head h3 {
+    margin: 2px 0 3px;
+    font-size: 15.5px;
+    font-weight: 800;
+    color: var(--ta-text);
+}
+
+.telad-app .telad-step-head h3 small {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--ta-muted);
+}
+
+.telad-app .telad-step-head p {
+    margin: 0;
+    font-size: 12.5px;
+    line-height: 1.7;
+    color: var(--ta-muted);
+}
+
+.telad-app .telad-step-num {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    border-radius: 11px;
+    font-size: 14px;
+    font-weight: 800;
+    color: var(--ta-primary-dark);
+    background: linear-gradient(180deg, #ffffff 0%, #e6f5fc 100%);
+    border: 1px solid #bfe3f4;
+    box-shadow: inset 0 1px 0 #ffffff, 0 2px 0 #cfe8f6, 0 4px 10px -5px rgba(34, 158, 217, 0.5);
+}
+
+/* ---------- Handle field & channel card ---------- */
+.telad-app .telad-handle-field {
+    display: flex;
+    align-items: stretch;
+    border: 1px solid var(--ta-border-strong);
+    border-radius: 13px;
+    background: var(--ta-input-bg);
+    box-shadow: inset 0 1px 2px rgba(15, 23, 42, 0.06);
+    overflow: hidden;
+    transition: border-color 0.15s ease, box-shadow 0.15s ease, background 0.15s ease;
+}
+
+.telad-app .telad-handle-field:focus-within {
+    background: #ffffff;
+    border-color: var(--ta-primary);
+    box-shadow: inset 0 1px 2px rgba(15, 23, 42, 0.03), 0 0 0 4px rgba(34, 158, 217, 0.14);
+}
+
+.telad-app .telad-handle-prefix {
+    display: inline-flex;
+    align-items: center;
+    padding: 0 14px;
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--ta-muted);
+    direction: ltr;
+    background: linear-gradient(180deg, #f7f9fc, #eef2f7);
+    border-inline-end: 1px solid var(--ta-border);
+}
+
+.telad-app .telad-handle-field input {
+    flex: 1;
+    min-width: 0;
+    border: none;
+    background: transparent;
+    box-shadow: none;
+    padding: 11px 14px;
+    font-size: 14px;
+    font-family: inherit;
+    color: var(--ta-text);
+    outline: none;
+}
+
+.telad-app .telad-handle-field input::placeholder {
+    color: #9aa8bb;
+}
+
+.telad-app .telad-handle-card {
+    margin-top: 10px;
+    border-radius: 14px;
+    min-height: 0;
+    transition: all 0.2s ease;
+}
+
+.telad-app .telad-handle-card:empty {
+    display: none;
+}
+
+.telad-app .telad-handle-card.is-loading,
+.telad-app .telad-handle-card.is-error {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 14px;
+    font-size: 13px;
+}
+
+.telad-app .telad-handle-card.is-loading {
+    background: #f7f9fc;
+    border: 1px dashed var(--ta-border-strong);
+    color: var(--ta-muted);
+}
+
+.telad-app .telad-handle-card.is-error {
+    background: var(--ta-amber-soft);
+    border: 1px solid #fde68a;
+    color: var(--ta-amber-text);
+}
+
+.telad-app .telad-handle-spinner {
+    flex: none;
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    border: 2px solid rgba(34, 158, 217, 0.25);
+    border-top-color: var(--ta-primary);
+    animation: ta-spin 0.7s linear infinite;
+}
+
+.telad-app .telad-hc-err {
+    font-weight: 600;
+}
+
+.telad-app .telad-handle-card.is-ok {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 12px 14px;
+    background: linear-gradient(180deg, #ffffff 0%, #f8fbff 100%);
+    border: 1px solid #cfe6f4;
+    box-shadow: inset 0 1px 0 #ffffff, 0 6px 14px -10px rgba(34, 158, 217, 0.5);
+    animation: ta-pop 0.25s ease;
+}
+
+@keyframes ta-pop {
+    from { transform: scale(0.98); opacity: 0; }
+    to { transform: scale(1); opacity: 1; }
+}
+
+.telad-app .telad-hc-avatar,
+.telad-app .ta-mock-avatar,
+.telad-app .ta-ad-avatar {
+    position: relative;
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 42px;
+    height: 42px;
+    border-radius: 50%;
+    overflow: hidden;
+    font-weight: 800;
+    color: #ffffff;
+    background: linear-gradient(160deg, #5ac8fa 0%, #229ed9 55%, #5b5df0 100%);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.4), 0 2px 6px -2px rgba(15, 23, 42, 0.3);
+    font-size: 16px;
+}
+
+.telad-app .telad-hc-avatar img,
+.telad-app .ta-mock-avatar img,
+.telad-app .ta-ad-avatar img {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+.telad-app .telad-hc-meta {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.telad-app .telad-hc-meta strong {
+    font-size: 14px;
+    font-weight: 800;
+    color: var(--ta-text);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.telad-app .telad-hc-meta span {
+    font-size: 12.5px;
+    color: var(--ta-muted);
+    text-align: right;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.telad-app .telad-hc-badge {
+    flex: none;
+    font-size: 11.5px;
+    font-weight: 700;
+    color: var(--ta-green-text);
+    background: var(--ta-green-soft);
+    border: 1px solid #bbf7d0;
+    border-radius: 999px;
+    padding: 4px 10px;
+    white-space: nowrap;
+}
+
+/* ---------- Goal textarea & chips ---------- */
+.telad-app .telad-goal-textarea {
+    width: 100%;
+    min-height: 92px;
+    resize: vertical;
+    padding: 12px 14px;
+    font-size: 14px;
+    line-height: 1.9;
+    font-family: inherit;
+}
+
+.telad-app .telad-goal-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 10px;
+}
+
+.telad-app .telad-goal-chips button {
+    font-family: inherit;
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--ta-text-2);
+    padding: 6px 13px;
+    border-radius: 999px;
+    background: var(--ta-btn-face);
+    border: 1px solid var(--ta-btn-edge);
+    cursor: pointer;
+    box-shadow: inset 0 1px 0 #ffffff, 0 2px 0 var(--ta-btn-edge), 0 4px 10px -7px rgba(15, 23, 42, 0.2);
+    transition: all 0.12s ease;
+}
+
+.telad-app .telad-goal-chips button:hover {
+    transform: translateY(-1px);
+    border-color: #b9d7ea;
+    color: var(--ta-primary-dark);
+}
+
+.telad-app .telad-goal-chips button:active {
+    transform: translateY(1px);
+    box-shadow: inset 0 1px 2px rgba(15, 23, 42, 0.08);
+}
+
+/* ---------- AI variants ---------- */
+.telad-app .telad-ai-variants-list {
+    display: grid;
+    gap: 10px;
+}
+
+.telad-app .telad-ai-variants-list:empty::before {
+    content: 'هنوز متنی ساخته نشده است — هدف را بنویسید و «ساخت متن تبلیغ با هوش مصنوعی» را بزنید.';
+    display: block;
+    padding: 18px;
+    text-align: center;
+    font-size: 13px;
+    color: var(--ta-muted);
+    border: 1px dashed var(--ta-border-strong);
+    border-radius: 14px;
+    background: #fafbfe;
+}
+
+.telad-app .telad-variant-card {
+    display: block;
+    padding: 14px 16px;
+    border-radius: 14px;
+    background: #ffffff;
+    border: 1px solid var(--ta-border);
+    cursor: pointer;
+    transition: all 0.15s ease;
+    box-shadow: inset 0 1px 0 #ffffff, 0 2px 0 transparent;
+}
+
+.telad-app .telad-variant-card:hover {
+    border-color: #c5d9ea;
+    box-shadow: inset 0 1px 0 #ffffff, 0 8px 18px -12px rgba(15, 23, 42, 0.3);
+}
+
+.telad-app .telad-variant-card.is-selected {
+    border-color: #9fd3ee;
+    background: linear-gradient(180deg, #ffffff 0%, #f4fbfe 100%);
+    box-shadow: inset 0 1px 0 #ffffff, 0 0 0 3px rgba(34, 158, 217, 0.14), 0 2px 0 #cfe8f6;
+}
+
+.telad-app .telad-variant-top {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+}
+
+.telad-app .telad-variant-top input[type="radio"] {
+    margin-top: 5px;
+    accent-color: var(--ta-primary);
+}
+
+.telad-app .telad-variant-top p {
+    margin: 0;
+    font-size: 13.5px;
+    line-height: 1.95;
+    color: var(--ta-text);
+}
+
+.telad-app .telad-variant-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-top: 10px;
+    padding-inline-start: 26px;
+    font-size: 11.5px;
+    color: var(--ta-muted);
+}
+
+/* Policy pills */
+.telad-app .telad-policy-pills {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 10px;
+}
+
+.telad-app .telad-policy-pill {
+    display: inline-flex;
+    align-items: center;
+    font-size: 11.5px;
+    font-weight: 700;
+    padding: 4px 10px;
+    border-radius: 999px;
+    border: 1px solid transparent;
+}
+
+.telad-app .telad-policy-pill.is-ok {
+    color: var(--ta-green-text);
+    background: var(--ta-green-soft);
+    border-color: #bbf7d0;
+}
+
+.telad-app .telad-policy-pill.is-err {
+    color: var(--ta-red-text);
+    background: var(--ta-red-soft);
+    border-color: #fecaca;
+}
+
+.telad-app .telad-ai-bottom-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+    flex-wrap: wrap;
+    margin-top: 16px;
+    padding: 14px 16px;
+    border-radius: 15px;
+    background: linear-gradient(180deg, #fbfcff 0%, #f3f5fb 100%);
+    border: 1px solid var(--ta-border);
+    box-shadow: inset 0 1px 0 #ffffff;
+}
+
+.telad-app .telad-ai-bottom-stats {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 16px;
+    font-size: 12.5px;
+    color: var(--ta-muted);
+}
+
+.telad-app .telad-ai-bottom-stats strong {
+    color: var(--ta-text);
+    font-weight: 800;
+}
+
+/* ---------- Label row & suggestions ---------- */
+.telad-app .telad-label-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 6px;
+}
+
+.telad-app .telad-label-row label {
+    font-size: 12.5px;
+    margin: 0;
+}
+
+.telad-app .telad-ai-inline-btn {
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--ta-ai);
+    background: var(--ta-ai-soft);
+    border: 1px solid #d9dcfb;
+    border-radius: 999px;
+    padding: 4px 11px;
+    cursor: pointer;
+    transition: all 0.12s ease;
+}
+
+.telad-app .telad-ai-inline-btn:hover {
+    background: #e4e7ff;
+    transform: translateY(-1px);
+}
+
+.telad-app .telad-name-suggestions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 8px;
+}
+
+.telad-app .telad-textarea-wrap {
+    position: relative;
+    margin-top: 12px;
+}
+
+.telad-app .telad-textarea-wrap textarea {
+    width: 100%;
+    padding: 12px 14px 28px;
+    font-family: inherit;
+    font-size: 14px;
+    line-height: 1.9;
+    resize: vertical;
+}
+
+.telad-app .telad-char-counter {
+    position: absolute;
+    bottom: 8px;
+    inset-inline-start: 12px;
+    font-size: 11.5px;
+    color: var(--ta-muted);
+    pointer-events: none;
+}
+
+.telad-app .telad-char-counter.is-over {
+    color: var(--ta-red);
+    font-weight: 700;
+}
+
+/* ---------- Compact upload ---------- */
+.telad-app .telad-upload-zone.telad-upload-compact {
+    margin-top: 12px;
+    padding: 14px 16px;
+    border: 1.5px dashed var(--ta-border-strong);
+    border-radius: 14px;
+    background: linear-gradient(180deg, #fbfcfe 0%, #f6f8fc 100%);
+    box-shadow: inset 0 1px 0 #ffffff;
+    cursor: pointer;
+    transition: all 0.15s ease;
+    text-align: initial;
+    min-height: 0;
+    display: block;
+}
+
+.telad-app .telad-upload-compact:hover,
+.telad-app .telad-upload-compact:focus-visible {
+    border-color: var(--ta-primary);
+    background: #f4fbff;
+    outline: none;
+}
+
+.telad-app .telad-upload-compact.is-drag {
+    border-color: var(--ta-primary);
+    background: #eaf7fe;
+}
+
+.telad-app .telad-upload-inner {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+
+.telad-app .telad-upload-ico {
+    flex: none;
+    width: 22px;
+    height: 22px;
+    color: var(--ta-primary);
+}
+
+.telad-app .telad-upload-text {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    min-width: 0;
+}
+
+.telad-app .telad-upload-text strong {
+    font-size: 13.5px;
+    font-weight: 700;
+    color: var(--ta-text);
+}
+
+.telad-app .telad-upload-text span {
+    font-size: 11.5px;
+    color: var(--ta-muted);
+}
+
+.telad-app .telad-upload-preview img,
+.telad-app .telad-upload-preview video {
+    max-width: 100%;
+    max-height: 180px;
+    border-radius: 10px;
+    display: block;
+    box-shadow: 0 6px 16px -8px rgba(15, 23, 42, 0.35);
+}
+
+.telad-app .telad-upload-progress {
+    height: 6px;
+    border-radius: 999px;
+    background: #e6ebf3;
+    box-shadow: inset 0 1px 2px rgba(15, 23, 42, 0.1);
+    overflow: hidden;
+    margin-top: 10px;
+}
+
+.telad-app .telad-upload-progress-fill {
+    height: 100%;
+    width: 0;
+    border-radius: 999px;
+    background: linear-gradient(90deg, #3cb4ea, #229ed9);
+    transition: width 0.2s ease;
+}
+
+.telad-app .telad-upload-status {
+    font-size: 12px;
+    margin-top: 6px;
+    color: var(--ta-muted);
+    min-height: 0;
+}
+
+/* ---------- Speed cards & presets (3D) ---------- */
+.telad-app .telad-speed-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+    gap: 10px;
+}
+
+.telad-app .telad-speed-card {
+    text-align: start;
+    padding: 14px;
+    border-radius: 14px;
+    background: var(--ta-btn-face);
+    border: 1px solid var(--ta-btn-edge);
+    box-shadow: inset 0 1px 0 #ffffff, 0 2px 0 var(--ta-btn-edge), 0 6px 14px -9px rgba(15, 23, 42, 0.25);
+    transition: all 0.14s ease;
+    cursor: pointer;
+}
+
+.telad-app .telad-speed-card:hover {
+    transform: translateY(-1px);
+}
+
+.telad-app .telad-speed-card.is-selected {
+    background: linear-gradient(180deg, #ffffff 0%, #eaf7fe 100%);
+    border-color: #9fd3ee;
+    box-shadow: inset 0 1px 0 #ffffff, 0 2px 0 #bfe3f4, 0 0 0 3px rgba(34, 158, 217, 0.12);
+}
+
+.telad-app .telad-rec-badge {
+    font-size: 10.5px;
+    font-weight: 700;
+    color: var(--ta-green-text);
+    background: var(--ta-green-soft);
+    border-radius: 999px;
+    padding: 2px 8px;
+}
+
+.telad-app .telad-preset-pills {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 10px;
+}
+
+.telad-app .telad-preset-pills button {
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--ta-text-2);
+    padding: 6px 12px;
+    border-radius: 999px;
+    background: var(--ta-btn-face);
+    border: 1px solid var(--ta-btn-edge);
+    box-shadow: inset 0 1px 0 #ffffff, 0 2px 0 var(--ta-btn-edge);
+    cursor: pointer;
+    transition: all 0.12s ease;
+}
+
+.telad-app .telad-preset-pills button.is-active {
+    color: var(--ta-primary-dark);
+    background: linear-gradient(180deg, #ffffff, #e3f3fc);
+    border-color: #9fd3ee;
+}
+
+.telad-app .telad-check-inline {
+    display: flex;
+    align-items: flex-end;
+    padding-bottom: 10px;
+}
+
+/* Advanced details */
+.telad-app details.telad-advanced {
+    border: 1px solid var(--ta-border);
+    border-radius: 13px;
+    background: #fafbfe;
+    padding: 0;
+    margin-top: 16px;
+}
+
+.telad-app details.telad-advanced summary {
+    list-style: none;
+    cursor: pointer;
+    padding: 12px 14px;
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--ta-text-2);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.telad-app details.telad-advanced summary::-webkit-details-marker {
+    display: none;
+}
+
+.telad-app details.telad-advanced summary::before {
+    content: '';
+    width: 7px;
+    height: 7px;
+    border-inline-start: 2px solid currentColor;
+    border-bottom: 2px solid currentColor;
+    transform: rotate(-45deg);
+    transition: transform 0.15s ease;
+}
+
+.telad-app details.telad-advanced[open] summary::before {
+    transform: rotate(45deg);
+}
+
+.telad-app details.telad-advanced > *:not(summary) {
+    margin: 0 14px 14px;
+}
+
+.telad-app details.telad-advanced .telad-field-inline-grid {
+    margin: 0 14px 14px;
+}
+
+.telad-app .telad-card.telad-step details.telad-advanced-flat {
+    margin: 0;
+    border: none;
+    background: transparent;
+    padding: 0;
+}
+
+/* ---------- Preview column ---------- */
+.telad-app .telad-card.telad-preview-card {
+    padding: 14px;
+    background: linear-gradient(180deg, #ffffff 0%, #f7f9fd 100%);
+    box-shadow: var(--ta-shadow-pop);
+}
+
+.telad-app .telad-preview-tabs {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 4px;
+    padding: 4px;
+    border-radius: 12px;
+    background: #eef2f7;
+    border: 1px solid var(--ta-border);
+    box-shadow: inset 0 1px 3px rgba(15, 23, 42, 0.08);
+    margin-bottom: 12px;
+}
+
+.telad-app .telad-preview-tabs button {
+    border: 1px solid transparent;
+    background: transparent;
+    border-radius: 9px;
+    font-family: inherit;
+    font-size: 12.5px;
+    font-weight: 700;
+    color: var(--ta-muted);
+    padding: 7px 6px;
+    cursor: pointer;
+    transition: all 0.14s ease;
+}
+
+.telad-app .telad-preview-tabs button.is-active {
+    background: #ffffff;
+    border-color: var(--ta-btn-edge);
+    color: var(--ta-text);
+    box-shadow: inset 0 1px 0 #ffffff, 0 1px 0 #d5dde8, 0 3px 8px -3px rgba(15, 23, 42, 0.2);
+}
+
+.telad-app .telad-preview-tabs button.is-active[data-ptab="live"] {
+    color: var(--ta-primary-dark);
+}
+
+.telad-app .telad-preview-stage {
+    border-radius: 16px;
+    overflow: hidden;
+}
+
+.telad-app .telad-preview-label {
+    margin: 10px 2px 0;
+    text-align: center;
+    font-size: 11.5px;
+    color: var(--ta-muted);
+}
+
+/* Summary card */
+.telad-app .telad-card.telad-summary-card {
+    padding: 18px;
+}
+
+.telad-app .telad-card-title-sm {
+    margin: 0 0 12px;
+    font-size: 14px;
+    font-weight: 800;
+}
+
+.telad-app .telad-summary-rows {
+    display: grid;
+    gap: 9px;
+}
+
+.telad-app .telad-summary-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    font-size: 13px;
+    color: var(--ta-muted);
+}
+
+.telad-app .telad-summary-row strong {
+    color: var(--ta-text);
+    font-weight: 700;
+    text-align: left;
+}
+
+.telad-app .telad-summary-divider {
+    height: 1px;
+    margin: 14px 0;
+    background: linear-gradient(90deg, transparent, var(--ta-border-strong), transparent);
+}
+
+.telad-app .telad-summary-total {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 13px;
+    color: var(--ta-muted);
+}
+
+.telad-app .telad-summary-total strong {
+    font-size: 19px;
+    font-weight: 800;
+    color: var(--ta-primary-dark);
+}
+
+.telad-app .telad-summary-card .telad-btn {
+    margin-top: 14px;
+}
+
+/* =========================================================================
+   Telegram preview mock (.ta-mock) — shared for live & sample tabs
+   ========================================================================= */
+.telad-app .ta-mock {
+    font-family: 'TeladFont', 'TelAdFont', -apple-system, 'SF Pro Text', 'Segoe UI', Tahoma, sans-serif;
+    border-radius: 16px;
+    overflow: hidden;
+    border: 1px solid #cfdde9;
+    box-shadow: 0 1px 0 #ffffff inset, 0 14px 30px -18px rgba(15, 23, 42, 0.45);
+    background: #dbe9f4;
+    direction: rtl;
+}
+
+.telad-app .ta-phone {
+    min-height: 360px;
+    display: flex;
+    flex-direction: column;
+}
+
+.telad-app .ta-mock-top {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    padding: 9px 12px;
+    background: rgba(246, 249, 252, 0.96);
+    border-bottom: 1px solid rgba(15, 23, 42, 0.07);
+    backdrop-filter: blur(8px);
+}
+
+.telad-app .ta-back,
+.telad-app .ta-more {
+    color: #3390ec;
+    font-size: 22px;
+    line-height: 1;
+    width: 18px;
+    text-align: center;
+}
+
+.telad-app .ta-more {
+    font-size: 18px;
+    margin-inline-start: auto;
+}
+
+.telad-app .ta-mock-avatar {
+    width: 34px;
+    height: 34px;
+    font-size: 14px;
+}
+
+.telad-app .ta-mock-title {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    line-height: 1.25;
+}
+
+.telad-app .ta-mock-title strong {
+    font-size: 14px;
+    font-weight: 600;
+    color: #000000;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 230px;
+}
+
+.telad-app .ta-mock-title span {
+    font-size: 11.5px;
+    color: #707579;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 230px;
+}
+
+.telad-app .ta-mock-chat {
+    flex: 1;
+    padding: 14px 12px 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    align-items: stretch;
+}
+
+/* normal (organic) bubble */
+.telad-app .ta-normal {
+    align-self: flex-end;
+    max-width: 86%;
+    background: #ffffff;
+    color: #000000;
+    font-size: 13px;
+    line-height: 1.75;
+    padding: 7px 11px 6px;
+    border-radius: 14px 14px 4px 14px;
+    box-shadow: 0 1px 1px rgba(15, 23, 42, 0.12);
+    opacity: 0.92;
+}
+
+.telad-app .ta-time {
+    float: left;
+    margin-top: 4px;
+    margin-inline-start: 8px;
+    font-size: 10.5px;
+    color: #a0a4a8;
+    direction: ltr;
+}
+
+/* sponsored ad bubble */
+.telad-app .ta-ad {
+    max-width: 100%;
+    background: #ffffff;
+    border-radius: 14px 14px 14px 4px;
+    padding: 10px 10px 10px;
+    box-shadow: 0 1px 1px rgba(15, 23, 42, 0.12), 0 4px 12px -8px rgba(15, 23, 42, 0.2);
+    animation: ta-pop 0.25s ease;
+}
+
+.telad-app .ta-ad-head {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+}
+
+.telad-app .ta-ad-avatar {
+    width: 36px;
+    height: 36px;
+    font-size: 14px;
+}
+
+.telad-app .ta-ad-who {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    line-height: 1.3;
+}
+
+.telad-app .ta-ad-who strong {
+    font-size: 13.5px;
+    font-weight: 600;
+    color: #000000;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.telad-app .ta-ad-who span {
+    font-size: 11.5px;
+    color: #707579;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.telad-app .ta-ad-tag {
+    flex: none;
+    font-size: 10.5px;
+    font-weight: 600;
+    color: #707579;
+    direction: ltr;
+    align-self: flex-start;
+    margin-top: 2px;
+}
+
+.telad-app .ta-ad-media {
+    margin-top: 9px;
+    border-radius: 10px;
+    overflow: hidden;
+    background: #eef2f6;
+    aspect-ratio: 16 / 9;
+}
+
+.telad-app .ta-ad-media img,
+.telad-app .ta-ad-media video {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+}
+
+.telad-app .ta-ad-text {
+    margin: 8px 2px 10px;
+    font-size: 13px;
+    line-height: 1.8;
+    color: #000000;
+    white-space: pre-line;
+    word-break: break-word;
+    max-height: 9.6em;
+    overflow: hidden;
+}
+
+.telad-app .ta-ad-btn {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    padding: 8px 10px;
+    border-radius: 10px;
+    background: #4ea4f6;
+    color: #ffffff;
+    font-size: 13.5px;
+    font-weight: 600;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25), 0 1px 2px rgba(31, 110, 190, 0.35);
+}
+
+.telad-app .ta-ad-btn-ico {
+    font-size: 14px;
+    line-height: 1;
+    opacity: 0.95;
+}
+
+/* search-result placement */
+.telad-app .ta-search {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    background: #ffffff;
+    border-radius: 12px;
+    padding: 8px 12px;
+    font-size: 13px;
+    color: #000000;
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.1);
+}
+
+.telad-app .ta-search-ico {
+    font-size: 12px;
+    opacity: 0.6;
+}
+
+.telad-app .ta-search-cap {
+    font-size: 11px;
+    color: #707579;
+    margin: -2px 4px 0;
+}
+
+.telad-app .ta-mock[data-mode="search_result"] {
+    background: #ffffff;
+}
+
+.telad-app .ta-mock[data-mode="search_result"] .ta-search {
+    background: #f1f3f5;
+    box-shadow: none;
+}
+
+.telad-app .ta-mock[data-mode="search_result"] .ta-ad {
+    border: 1px solid #e7eaee;
+    box-shadow: none;
+}
+
+/* news feed & video: darker chat like Telegram night-ish? keep light with different tint */
+.telad-app .ta-mock[data-mode="news_feed"] {
+    background: #ffffff;
+}
+
+.telad-app .ta-mock[data-mode="news_feed"] .ta-normal {
+    background: #f1f3f5;
+    box-shadow: none;
+}
+
+.telad-app .ta-mock[data-mode="video_banner"] {
+    background: #0f1418;
+}
+
+.telad-app .ta-mock[data-mode="video_banner"] .ta-mock-top {
+    background: rgba(22, 30, 37, 0.95);
+    border-bottom-color: rgba(255, 255, 255, 0.06);
+}
+
+.telad-app .ta-mock[data-mode="video_banner"] .ta-mock-title strong {
+    color: #ffffff;
+}
+
+.telad-app .ta-mock[data-mode="video_banner"] .ta-normal {
+    background: #1f2830;
+    color: #ffffff;
+}
+
+.telad-app .ta-mock[data-mode="bot_banner"] {
+    background: #e9eef3;
+}
+
+/* =========================================================================
+   Responsive
+   ========================================================================= */
+@media (max-width: 1180px) {
+    .telad-app .telad-create-grid {
+        grid-template-columns: minmax(0, 1fr) 360px;
+    }
+}
+
+@media (max-width: 1080px) {
+    .telad-app .telad-create-grid {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .telad-app .telad-preview-col {
+        position: static;
+        order: -1;
+    }
+
+    .telad-app .telad-preview-card .ta-phone {
+        min-height: 0;
+    }
+}
+
+@media (max-width: 640px) {
+    .telad-app .telad-create-header {
+        flex-direction: column;
+        align-items: stretch;
+    }
+
+    .telad-app .telad-mode-switcher {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+    }
+
+    .telad-app .telad-place-pills {
+        overflow-x: auto;
+        flex-wrap: nowrap;
+        margin-inline: -16px;
+        padding: 2px 16px 10px;
+        scrollbar-width: none;
+        -webkit-overflow-scrolling: touch;
+    }
+
+    .telad-app .telad-place-pills::-webkit-scrollbar {
+        display: none;
+    }
+
+    .telad-app .telad-target-tag {
+        margin-inline-start: 0;
+    }
+
+    .telad-app .telad-card.telad-step,
+    .telad-app .telad-card.telad-preview-card,
+    .telad-app .telad-card.telad-summary-card {
+        padding: 16px;
+        border-radius: 16px;
+    }
+
+    .telad-app .telad-step-head {
+        gap: 10px;
+    }
+
+    .telad-app .telad-step-num {
+        width: 28px;
+        height: 28px;
+        font-size: 13px;
+        border-radius: 9px;
+    }
+
+    .telad-app .telad-field-inline-grid {
+        grid-template-columns: 1fr;
+    }
+
+    .telad-app .telad-ai-bottom-bar {
+        flex-direction: column;
+        align-items: stretch;
+    }
+
+    .telad-app .telad-ai-bottom-bar .telad-btn {
+        width: 100%;
+    }
+
+    .telad-app .telad-upload-compact {
+        padding: 12px;
+    }
+
+    .telad-app .ta-phone {
+        min-height: 0;
+    }
+
+    .telad-app .telad-page-heading h1 {
+        font-size: 19px;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .telad-app .telad-btn,
+    .telad-app .telad-place-pill,
+    .telad-app .telad-goal-chips button,
+    .telad-app .ta-ad,
+    .telad-app .telad-handle-card.is-ok {
+        transition: none;
+        animation: none;
+    }
 }

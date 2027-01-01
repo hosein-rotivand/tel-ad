@@ -42,6 +42,11 @@ add_action( 'rest_api_init', function () {
         'callback'            => 'telad_rest_targeting_channel',
         'permission_callback' => $panel_perm,
     ) );
+    register_rest_route( $ns, '/targeting/channel-info', array(
+        'methods'             => 'GET',
+        'callback'            => 'telad_rest_channel_info',
+        'permission_callback' => $panel_perm,
+    ) );
 
     // Create a new campaign (Manual or AI mode).
     register_rest_route( $ns, '/campaigns', array(
@@ -439,6 +444,21 @@ function telad_rest_targeting_channel( WP_REST_Request $request ) {
     return rest_ensure_response( array( 'ok' => true, 'channel' => $res['result'] ?? array() ) );
 }
 
+/**
+ * GET /targeting/channel-info?handle=@name — title, username & logo of a destination channel/bot.
+ */
+function telad_rest_channel_info( WP_REST_Request $request ) {
+    $handle = sanitize_text_field( (string) $request->get_param( 'handle' ) );
+    if ( '' === TelAd_Telegram_Ads_API::normalize_handle( $handle ) ) {
+        return rest_ensure_response( array( 'ok' => false, 'message' => 'آیدی وارد شده معتبر نیست.' ) );
+    }
+    $info = TelAd_Telegram_Ads_API::get_target_channel( $handle );
+    if ( is_wp_error( $info ) ) {
+        return rest_ensure_response( array( 'ok' => false, 'message' => $info->get_error_message() ) );
+    }
+    return rest_ensure_response( array( 'ok' => true, 'channel' => $info ) );
+}
+
 /* ==================================================================
  * CAMPAIGNS
  * ================================================================== */
@@ -786,10 +806,17 @@ function telad_rest_campaign_action( WP_REST_Request $request ) {
 
 function telad_rest_ai_generate( WP_REST_Request $request ) {
     $p        = $request->get_json_params();
-    $handle   = sanitize_text_field( $p['handle'] ?? '@academy_farsi' );
-    $goal     = sanitize_text_field( $p['goal'] ?? 'جذب عضو واقعی' );
+    $handle   = sanitize_text_field( $p['handle'] ?? '' );
+    $goal     = mb_substr( sanitize_textarea_field( $p['goal'] ?? '' ), 0, 400, 'UTF-8' );
     $budget   = (int) ( $p['budget'] ?? 4000000 );
     $model_id = sanitize_text_field( $p['model_id'] ?? '' );
+
+    if ( mb_strlen( trim( $goal ), 'UTF-8' ) < 3 ) {
+        return new WP_Error( 'goal_required', 'لطفاً هدف یا زمینه کاری تبلیغ را بنویسید تا هوش مصنوعی متن بسازد.', array( 'status' => 400 ) );
+    }
+    if ( '' !== $handle ) {
+        $handle = TelAd_Telegram_Ads_API::normalize_handle( $handle );
+    }
 
     return rest_ensure_response( TelAd_AI_Engine::generate_campaign( $handle, $goal, $budget, $model_id ) );
 }

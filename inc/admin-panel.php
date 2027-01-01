@@ -31,6 +31,7 @@ function telad_register_admin_menu() {
         'telad-admin-campaigns' => 'مدیریت کمپین‌ها',
         'telad-admin-telegram'  => 'API تلگرام و سرور خارج',
         'telad-admin-payments'  => 'پرداخت‌ها و برندینگ',
+        'telad-admin-wallets'   => 'کیف پول‌های کاربران',
         'telad-admin-tickets'   => 'پشتیبانی (تیکت‌ها)',
         'telad-admin-ai'        => 'مدل‌های هوش مصنوعی (AI)',
         'telad-admin-pricing'   => 'تعرفه‌ها و پلن‌ها',
@@ -59,15 +60,15 @@ function telad_enqueue_admin_assets( $hook ) {
     }
 
     wp_enqueue_style(
-        'telad-vazirmatn-admin',
-        'https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;500;600;700;800&display=swap',
+        'telad-fonts-admin',
+        TELAD_URI . '/assets/css/telad-fonts.css',
         array(),
-        null
+        TELAD_VERSION
     );
     wp_enqueue_style(
         'telad-admin-css',
         TELAD_URI . '/assets/css/telad-admin.css',
-        array( 'telad-vazirmatn-admin' ),
+        array( 'telad-fonts-admin' ),
         TELAD_VERSION
     );
     wp_enqueue_script(
@@ -503,6 +504,7 @@ function telad_render_admin_page() {
         'telad-admin-campaigns' => 'کمپین‌ها',
         'telad-admin-telegram'  => 'API تلگرام و سرور خارج',
         'telad-admin-payments'  => 'پرداخت‌ها و برندینگ',
+        'telad-admin-wallets'   => 'کیف پول کاربران',
         'telad-admin-tickets'   => 'تیکت‌ها',
         'telad-admin-ai'        => 'هوش مصنوعی (AI)',
         'telad-admin-pricing'   => 'تعرفه‌ها',
@@ -559,6 +561,9 @@ function telad_render_admin_page() {
                     break;
                 case 'telad-admin-payments':
                     telad_admin_tab_payments( $settings );
+                    break;
+                case 'telad-admin-wallets':
+                    telad_admin_tab_wallets();
                     break;
                 case 'telad-admin-tickets':
                     telad_admin_tab_tickets();
@@ -1562,6 +1567,152 @@ function telad_admin_tab_tickets() {
 /**
  * TAB 7: Pricing & Speed Plans.
  */
+/**
+ * TAB: User wallets — list, search, view and manually credit/debit balance.
+ */
+function telad_admin_tab_wallets() {
+    global $wpdb;
+    $q     = isset( $_GET['q'] ) ? sanitize_text_field( wp_unslash( $_GET['q'] ) ) : '';
+    $paged = max( 1, (int) ( $_GET['paged'] ?? 1 ) );
+    $per   = 25;
+    $off   = ( $paged - 1 ) * $per;
+
+    $t_wallets = $wpdb->prefix . 'telad_wallets';
+    $t_camps   = $wpdb->prefix . 'telad_campaigns';
+
+    $where  = '1=1';
+    $params = array();
+    if ( '' !== $q ) {
+        $like   = '%' . $wpdb->esc_like( $q ) . '%';
+        $where .= ' AND (u.display_name LIKE %s OR u.user_email LIKE %s OR u.user_login LIKE %s)';
+        $params = array( $like, $like, $like );
+    }
+
+    $total   = (int) $wpdb->get_var( $params ? $wpdb->prepare( "SELECT COUNT(*) FROM {$t_wallets} w JOIN {$wpdb->users} u ON u.ID = w.user_id WHERE {$where}", $params ) : "SELECT COUNT(*) FROM {$t_wallets} w JOIN {$wpdb->users} u ON u.ID = w.user_id WHERE {$where}" ); // phpcs:ignore
+    $sql     = "SELECT w.*, u.display_name, u.user_login, u.user_email,
+                (SELECT COUNT(*) FROM {$t_camps} c WHERE c.user_id = w.user_id) AS campaigns
+                FROM {$t_wallets} w JOIN {$wpdb->users} u ON u.ID = w.user_id
+                WHERE {$where} ORDER BY w.balance DESC, w.updated_at DESC LIMIT {$per} OFFSET {$off}";
+    $rows    = $params ? $wpdb->get_results( $wpdb->prepare( $sql, $params ), ARRAY_A ) : $wpdb->get_results( $sql, ARRAY_A ); // phpcs:ignore
+    $sum_bal = (int) $wpdb->get_var( "SELECT COALESCE(SUM(balance), 0) FROM {$t_wallets}" );
+    $sum_dep = (int) $wpdb->get_var( "SELECT COALESCE(SUM(total_deposited), 0) FROM {$t_wallets}" );
+    $n_users = (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$t_wallets}" );
+    $pages   = max( 1, (int) ceil( $total / $per ) );
+
+    $missing = array();
+    if ( '' !== $q ) {
+        $found_ids = wp_list_pluck( $rows, 'user_id' );
+        $users     = get_users( array( 'search' => '*' . $q . '*', 'search_columns' => array( 'user_login', 'user_email', 'display_name' ), 'number' => 8 ) );
+        foreach ( $users as $u ) {
+            if ( ! in_array( (int) $u->ID, array_map( 'intval', $found_ids ), true ) ) {
+                $missing[] = $u;
+            }
+        }
+    }
+
+    $return_url = add_query_arg( array_filter( array( 'page' => 'telad-admin-wallets', 'q' => $q, 'paged' => $paged > 1 ? $paged : null ) ), admin_url( 'admin.php' ) );
+    ?>
+    <div class="telad-status-grid" style="grid-template-columns:repeat(auto-fit,minmax(200px,1fr));margin-top:0;">
+        <div class="telad-status-box"><h3>کل موجودی کاربران</h3><strong style="font-size:20px;"><?php echo esc_html( telad_format_toman( $sum_bal ) ); ?></strong></div>
+        <div class="telad-status-box"><h3>مجموع شارژها</h3><strong style="font-size:20px;"><?php echo esc_html( telad_format_toman( $sum_dep ) ); ?></strong></div>
+        <div class="telad-status-box"><h3>تعداد کیف پول‌ها</h3><strong style="font-size:20px;"><?php echo esc_html( telad_fa_digits( $n_users ) . ' کاربر' ); ?></strong></div>
+    </div>
+
+    <div class="telad-adm-card" style="margin-top:16px;">
+        <div class="telad-adm-card-head telad-adm-card-head-wrap">
+            <div>
+                <h2>کیف پول کاربران</h2>
+                <p class="telad-adm-muted">موجودی هر کاربر را ببینید و در صورت نیاز دستی افزایش یا کاهش دهید. هر تغییر به‌صورت تراکنش «مدیر» ثبت می‌شود.</p>
+            </div>
+            <form method="get" action="<?php echo esc_url( admin_url( 'admin.php' ) ); ?>" class="telad-adm-search-form">
+                <input type="hidden" name="page" value="telad-admin-wallets">
+                <input type="search" name="q" value="<?php echo esc_attr( $q ); ?>" placeholder="جستجوی نام، ایمیل یا نام کاربری...">
+                <button type="submit" class="telad-adm-btn telad-adm-btn-outline telad-adm-btn-sm">جستجو</button>
+            </form>
+        </div>
+
+        <div class="telad-wallet-table-wrap">
+            <table class="widefat striped telad-adm-table telad-wallet-table">
+                <thead>
+                    <tr>
+                        <th>کاربر</th>
+                        <th>موجودی</th>
+                        <th>مجموع شارژ</th>
+                        <th>مجموع مصرف</th>
+                        <th>کمپین‌ها</th>
+                        <th>آخرین به‌روزرسانی</th>
+                        <th>تنظیم دستی موجودی</th>
+                    </tr>
+                </thead>
+                <tbody>
+                <?php if ( empty( $rows ) ) : ?>
+                    <tr><td colspan="7">کیف پولی یافت نشد.</td></tr>
+                <?php else : foreach ( $rows as $w ) : ?>
+                    <tr>
+                        <td>
+                            <strong><?php echo esc_html( $w['display_name'] ); ?></strong><br>
+                            <small><?php echo esc_html( $w['user_email'] ); ?> — <code>@<?php echo esc_html( $w['user_login'] ); ?></code></small>
+                        </td>
+                        <td><strong style="color:#15803d;"><?php echo esc_html( telad_format_toman( (int) $w['balance'] ) ); ?></strong></td>
+                        <td><?php echo esc_html( telad_format_toman( (int) $w['total_deposited'] ) ); ?></td>
+                        <td><?php echo esc_html( telad_format_toman( (int) $w['total_spent'] ) ); ?></td>
+                        <td><?php echo esc_html( telad_fa_digits( (int) $w['campaigns'] ) ); ?></td>
+                        <td><?php echo esc_html( telad_format_jalali_datetime( $w['updated_at'] ) ); ?></td>
+                        <td><?php telad_admin_wallet_adjust_form( (int) $w['user_id'], $return_url ); ?></td>
+                    </tr>
+                <?php endforeach; endif; ?>
+                </tbody>
+            </table>
+        </div>
+
+        <?php if ( $pages > 1 ) : ?>
+            <div class="telad-adm-pagination">
+                <?php for ( $i = 1; $i <= $pages; $i++ ) :
+                    $url = add_query_arg( array_filter( array( 'page' => 'telad-admin-wallets', 'q' => $q ? $q : null, 'paged' => $i > 1 ? $i : null ) ), admin_url( 'admin.php' ) );
+                    ?>
+                    <a class="<?php echo $i === $paged ? 'is-active' : ''; ?>" href="<?php echo esc_url( $url ); ?>"><?php echo esc_html( telad_fa_digits( $i ) ); ?></a>
+                <?php endfor; ?>
+            </div>
+        <?php endif; ?>
+
+        <?php if ( ! empty( $missing ) ) : ?>
+            <h3 style="margin-top:22px;">کاربران بدون کیف پول (شارژ اولیه)</h3>
+            <table class="widefat striped telad-adm-table telad-wallet-table">
+                <tbody>
+                <?php foreach ( $missing as $u ) : ?>
+                    <tr>
+                        <td><strong><?php echo esc_html( $u->display_name ); ?></strong><br><small><?php echo esc_html( $u->user_email ); ?></small></td>
+                        <td><?php telad_admin_wallet_adjust_form( (int) $u->ID, $return_url ); ?></td>
+                    </tr>
+                <?php endforeach; ?>
+                </tbody>
+            </table>
+        <?php endif; ?>
+    </div>
+    <?php
+}
+
+/**
+ * Inline credit/debit form for a single user's wallet.
+ */
+function telad_admin_wallet_adjust_form( $user_id, $return_url ) {
+    ?>
+    <form method="post" class="telad-wallet-adjust-form">
+        <?php wp_nonce_field( 'telad_admin_save', 'telad_admin_nonce' ); ?>
+        <input type="hidden" name="telad_admin_action" value="manual_wallet_adjust">
+        <input type="hidden" name="telad_return_page" value="telad-admin-wallets">
+        <input type="hidden" name="target_user_id" value="<?php echo (int) $user_id; ?>">
+        <select name="adjust_dir">
+            <option value="credit">+ افزایش</option>
+            <option value="debit">− کاهش</option>
+        </select>
+        <input type="number" name="adjust_amount" min="1000" step="1000" placeholder="مبلغ (تومان)" required>
+        <input type="text" name="adjust_note" placeholder="دلیل (اختیاری)">
+        <button type="submit" class="telad-adm-btn telad-adm-btn-primary telad-adm-btn-sm">اعمال</button>
+    </form>
+    <?php
+}
+
 function telad_admin_tab_pricing( $settings ) {
     $plans = telad_get_speed_plans();
     ?>
@@ -1738,7 +1889,7 @@ function telad_register_wp_dashboard_widget() {
         $acc = $st['account'];
         $mode_lbl = array( 'demo' => 'دمو', 'relay' => 'پل سرور خارج', 'live' => 'مستقیم Live' );
         ?>
-        <div dir="rtl" style="font-family:Vazirmatn,Tahoma,sans-serif;line-height:2;">
+        <div dir="rtl" style="font-family:TelAdFont,Tahoma,sans-serif;line-height:2;">
             <p style="margin-top:0;">
                 حالت اجرا: <strong><?php echo esc_html( $mode_lbl[ $st['api_mode'] ] ?? $st['api_mode'] ); ?></strong><br>
                 Relay: <?php echo ! empty( $rs['ok'] ) && ! empty( $rs['telegram_ok'] ) ? '<span style="color:#059669;font-weight:700;">متصل ✓</span>' : ( empty( $rs ) ? '<span style="color:#b45309;">تست نشده</span>' : '<span style="color:#dc2626;">خطا</span>' ); ?><br>

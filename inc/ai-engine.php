@@ -103,8 +103,8 @@ class TelAd_AI_Engine {
         global $wpdb;
         $settings   = telad_get_settings();
         $model      = telad_get_ai_model_by_id( $model_id );
-        $clean_id   = '@' . ltrim( sanitize_text_field( $handle ), '@' );
-        $goal_label = sanitize_text_field( $goal ?: 'جذب عضو واقعی' );
+        $clean_id   = $handle ? '@' . ltrim( sanitize_text_field( $handle ), '@' ) : 'کانال/ربات شما';
+        $goal_label = trim( wp_strip_all_tags( (string) $goal ) ) ?: 'جذب مخاطب هدفمند';
         $budget_num = max( 500000, (int) $budget );
 
         $all_channels = $wpdb->get_results( "SELECT * FROM {$wpdb->prefix}telad_channels WHERE is_active = 1 ORDER BY members_count DESC LIMIT 12", ARRAY_A );
@@ -118,7 +118,7 @@ class TelAd_AI_Engine {
         if ( $model && ! empty( $model['api_key'] ) ) {
             $sys_prompt  = $settings['ai_prompt_ad_copy'];
             $user_prompt = sprintf(
-                "آیدی کانال یا ربات: %s\nهدف کمپین: %s\nبودجه تقریبی: %s تومان\nلطفاً ۳ متن تبلیغاتی متفاوت و جذاب بنویسید و همچنین یک عنوان کوتاه برای نام کمپین پیشنهاد دهید. خروجی JSON با ساختار {\"campaign_names\": [\"...\"], \"variants\": [{\"text\": \"...\", \"score\": 98}]} باشد.",
+                "آیدی کانال یا ربات مقصد: %s\nزمینه کاری / هدف تبلیغ (توضیح کاربر): %s\nبودجه تقریبی: %s تومان\nبر اساس زمینه کاری کاربر، ۳ متن تبلیغاتی فارسی متفاوت و جذاب بنویس (هر کدام حداکثر ۱۶۰ کاراکتر، بدون خط جدید، بدون لینک کوتاه) و یک عنوان کوتاه برای نام کمپین پیشنهاد دهید. خروجی JSON با ساختار {\"campaign_names\": [\"...\"], \"variants\": [{\"text\": \"...\", \"score\": 98}]} باشد.",
                 $clean_id,
                 $goal_label,
                 number_format( $budget_num )
@@ -156,19 +156,20 @@ class TelAd_AI_Engine {
         // High-quality Persian fallback when Admin hasn't entered an external API Key yet.
         if ( empty( $variants ) ) {
             $slug_name = ltrim( $clean_id, '@' );
+            $short_goal = mb_strimwidth( preg_replace( '/\s+/u', ' ', $goal_label ), 0, 60, '…', 'UTF-8' );
             $variants  = array(
                 array(
-                    'text'   => "بهترین محتوا، آموزش‌های کاربردی و فرصت‌های ویژه در {$clean_id}! با هزاران همراه فعال ما هم‌مسیر شوید و از امروز رشد واقعی را تجربه کنید.",
+                    'text'   => "اگر دنبال «{$short_goal}» هستید، همین حالا به {$clean_id} بپیوندید! محتوای تخصصی، پیشنهادهای ویژه و به‌روزترین فرصت‌ها منتظر شماست.",
                     'score'  => 98,
                     'length' => 0,
                 ),
                 array(
-                    'text'   => "دنبال نتیجه واقعی برای {$goal_label} هستید؟ همین حالا وارد {$clean_id} شوید و به راهنماهای تخصصی، پیشنهادهای ویژه و محتوای به‌روز دسترسی رایگان بگیرید.",
+                    'text'   => "برای {$short_goal} وقت و پول خود را هدر ندهید! راهکارهای عملی، راهنماهای گام‌به‌گام و مشاوره رایگان را در {$clean_id} ببینید. عضویت رایگان!",
                     'score'  => 95,
                     'length' => 0,
                 ),
                 array(
-                    'text'   => "کانال رسمی {$slug_name} فعال شد! جدیدترین نکات حرفه‌ای، تخفیف‌ها و ابزارهای کاربردی هر روز در {$clean_id} منتشر می‌شود. عضویت رایگان!",
+                    'text'   => "{$slug_name}؛ مرجع «{$short_goal}» در تلگرام. نکات تخصصی، تجربه‌های واقعی و ابزارهای کاربردی را هر روز از {$clean_id} دنبال کنید.",
                     'score'  => 92,
                     'length' => 0,
                 ),

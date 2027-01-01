@@ -406,6 +406,87 @@ class TelAd_Telegram_Ads_API {
         return isset( $json['result'] ) ? $json['result'] : $json;
     }
 
+    /**
+     * Normalize a channel / bot handle. Returns '@username', an invite link, or ''.
+     */
+    public static function normalize_handle( $raw ) {
+        $raw = trim( (string) $raw );
+        if ( '' === $raw ) {
+            return '';
+        }
+        if ( preg_match( '#t\.me/(\+[\w-]+)$#i', $raw, $m ) ) {
+            return 'https://t.me/' . $m[1];
+        }
+        if ( preg_match( '#t\.me/(?:s/)?([a-zA-Z][a-zA-Z0-9_]{3,31})$#i', $raw, $m ) ) {
+            return '@' . $m[1];
+        }
+        $u = ltrim( $raw, '@' );
+        if ( preg_match( '/^[a-zA-Z][a-zA-Z0-9_]{3,31}$/', $u ) ) {
+            return '@' . $u;
+        }
+        return '';
+    }
+
+    /**
+     * Fetch title / username / photo of a destination channel or bot (getTargetChannel / getTargetBot).
+     * Cached for 1 hour. In demo mode returns a sample record.
+     *
+     * @return array|WP_Error
+     */
+    public static function get_target_channel( $raw ) {
+        $handle = self::normalize_handle( $raw );
+        if ( '' === $handle ) {
+            return new WP_Error( 'bad_handle', 'آیدی وارد شده معتبر نیست. نمونه: @my_channel یا t.me/+InviteLink' );
+        }
+
+        $is_bot = (bool) preg_match( '/bot$/i', $handle );
+
+        if ( ! self::is_live() ) {
+            $title = $is_bot ? 'ربات نمونه تل‌اد' : 'کانال نمونه تل‌اد';
+            return array(
+                'handle'     => $handle,
+                'channel_id' => $handle,
+                'title'      => $title,
+                'username'   => ltrim( $handle, '@' ),
+                'photo_url'  => '',
+                'is_private' => 0 === strpos( $handle, 'https://' ) ? 1 : 0,
+                'is_bot'     => $is_bot,
+                'is_demo'    => true,
+            );
+        }
+
+        $cache_key = 'telad_chan_' . md5( strtolower( $handle ) );
+        $cached    = get_transient( $cache_key );
+        if ( is_array( $cached ) ) {
+            return $cached;
+        }
+
+        $methods = $is_bot ? array( 'getTargetBot' => 'bot_id', 'getTargetChannel' => 'channel_id' ) : array( 'getTargetChannel' => 'channel_id' );
+        $last    = null;
+        foreach ( $methods as $method => $field ) {
+            $json = self::call( $method, array( $field => $handle ) );
+            if ( is_wp_error( $json ) ) {
+                $last = $json;
+                continue;
+            }
+            $r = isset( $json['result'] ) && is_array( $json['result'] ) ? $json['result'] : $json;
+            $info = array(
+                'handle'     => $handle,
+                'channel_id' => (string) ( $r['channel_id'] ?? $r['bot_id'] ?? $handle ),
+                'title'      => (string) ( $r['title'] ?? $r['name'] ?? $handle ),
+                'username'   => (string) ( $r['username'] ?? ltrim( $handle, '@' ) ),
+                'photo_url'  => (string) ( $r['photo_url'] ?? '' ),
+                'is_private' => ! empty( $r['is_private'] ) ? 1 : 0,
+                'is_bot'     => $is_bot,
+                'is_demo'    => false,
+            );
+            set_transient( $cache_key, $info, HOUR_IN_SECONDS );
+            return $info;
+        }
+
+        return $last ? $last : new WP_Error( 'channel_info_failed', 'دریافت اطلاعات کانال ممکن نشد.' );
+    }
+
     /* -----------------------------------------------------------------
      * FX helpers
      * ----------------------------------------------------------------- */
