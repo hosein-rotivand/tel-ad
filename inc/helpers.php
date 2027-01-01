@@ -134,6 +134,14 @@ function telad_default_settings() {
         'relay_url'              => '',
         'relay_secret'           => '',
         'relay_timeout'          => 40,
+        // Official TelAd Telegram bot (calls go through the relay)
+        'bot_enabled'            => 0,
+        'bot_username'           => '',
+        'bot_token'              => '',
+        'bot_notify_users'       => 1,
+        'bot_notify_admins'      => 1,
+        // Destination channel minimum subscribers (Telegram Ads rule)
+        'min_channel_subs'       => 1000,
         'auto_sync_stats'        => 1,
         'sync_interval'          => 15,
         'ton_usd_rate'           => 0.68,

@@ -22,6 +22,7 @@ require_once TELAD_DIR . '/inc/database.php';
 require_once TELAD_DIR . '/inc/telegram-ads-api.php';
 require_once TELAD_DIR . '/inc/payments.php';
 require_once TELAD_DIR . '/inc/tickets.php';
+require_once TELAD_DIR . '/inc/telegram-bot.php';
 require_once TELAD_DIR . '/inc/ai-engine.php';
 require_once TELAD_DIR . '/inc/rest-api.php';
 require_once TELAD_DIR . '/inc/admin-panel.php';

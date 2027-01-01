@@ -399,6 +399,8 @@ function telad_complete_deposit( $tx_id, $gateway_ref_id = '' ) {
         array( 'id' => (int) $tx_id )
     );
 
+    do_action( 'telad_deposit_completed', (int) $tx_id, $tx, $res );
+
     return array(
         'already'        => false,
         'reference_code' => $tx['reference_code'],

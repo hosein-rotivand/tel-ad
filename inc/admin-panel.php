@@ -30,6 +30,7 @@ function telad_register_admin_menu() {
         'telad-admin'           => 'داشبورد و وضعیت سایت',
         'telad-admin-campaigns' => 'مدیریت کمپین‌ها',
         'telad-admin-telegram'  => 'API تلگرام و سرور خارج',
+        'telad-admin-bot'       => 'ربات تلگرام',
         'telad-admin-payments'  => 'پرداخت‌ها و برندینگ',
         'telad-admin-wallets'   => 'کیف پول‌های کاربران',
         'telad-admin-tickets'   => 'پشتیبانی (تیکت‌ها)',
@@ -337,6 +338,49 @@ function telad_handle_admin_actions() {
         $notice = 'تنظیمات پرداخت، کیف‌پول و برندینگ ذخیره شد.';
     }
 
+    /* ---------- Official Telegram bot ---------- */
+    if ( 'save_bot' === $action ) {
+        $settings['bot_enabled']       = ! empty( $_POST['bot_enabled'] ) ? 1 : 0;
+        $settings['bot_username']      = ltrim( sanitize_text_field( trim( wp_unslash( $_POST['bot_username'] ?? '' ) ) ), '@' );
+        $settings['bot_notify_users']  = ! empty( $_POST['bot_notify_users'] ) ? 1 : 0;
+        $settings['bot_notify_admins'] = ! empty( $_POST['bot_notify_admins'] ) ? 1 : 0;
+        $settings['min_channel_subs']  = max( 0, (int) ( $_POST['min_channel_subs'] ?? 1000 ) );
+
+        $new_token = trim( sanitize_text_field( wp_unslash( $_POST['bot_token'] ?? '' ) ) );
+        if ( $new_token ) {
+            if ( ! preg_match( '/^\d{6,14}:[A-Za-z0-9_-]{30,40}$/', $new_token ) ) {
+                $error = 'فرمت توکن ربات نامعتبر است. توکن را کامل از @BotFather کپی کنید (مثل 123456789:AA...).';
+                $new_token = '';
+            } else {
+                $settings['bot_token'] = $new_token;
+            }
+        }
+
+        update_option( 'telad_settings', $settings );
+
+        if ( ! $error ) {
+            if ( $settings['bot_enabled'] && ! empty( $settings['bot_token'] ) ) {
+                $sync = telad_bot_sync_webhook();
+                if ( is_wp_error( $sync ) ) {
+                    $error = 'تنظیمات ذخیره شد، اما ثبت وبهوک ربات ناموفق بود: ' . $sync->get_error_message();
+                } else {
+                    $notice = 'ربات تلگرام فعال شد' . ( ! empty( $sync['me']['username'] ) ? ' (@' . $sync['me']['username'] . ')' : '' ) . ' و وبهوک آن روی سرور خارج ثبت شد.';
+                }
+            } else {
+                $notice = 'تنظیمات ربات تلگرام ذخیره شد.';
+            }
+        }
+    }
+
+    if ( 'bot_resync' === $action ) {
+        $sync = telad_bot_sync_webhook();
+        if ( is_wp_error( $sync ) ) {
+            $error = $sync->get_error_message();
+        } else {
+            $notice = 'وبهوک ربات دوباره روی تلگرام ثبت شد.';
+        }
+    }
+
     /* ---------- Deposit approve / reject ---------- */
     if ( 'deposit_action' === $action ) {
         $tx_id = (int) ( $_POST['tx_id'] ?? 0 );
@@ -503,6 +547,7 @@ function telad_render_admin_page() {
         'telad-admin'           => 'داشبورد و وضعیت سایت',
         'telad-admin-campaigns' => 'کمپین‌ها',
         'telad-admin-telegram'  => 'API تلگرام و سرور خارج',
+        'telad-admin-bot'       => 'ربات تلگرام',
         'telad-admin-payments'  => 'پرداخت‌ها و برندینگ',
         'telad-admin-wallets'   => 'کیف پول کاربران',
         'telad-admin-tickets'   => 'تیکت‌ها',
@@ -558,6 +603,9 @@ function telad_render_admin_page() {
                     break;
                 case 'telad-admin-telegram':
                     telad_admin_tab_telegram( $settings );
+                    break;
+                case 'telad-admin-bot':
+                    telad_admin_tab_bot( $settings );
                     break;
                 case 'telad-admin-payments':
                     telad_admin_tab_payments( $settings );
@@ -1202,6 +1250,134 @@ function telad_admin_tab_telegram( $settings ) {
 /**
  * TAB 5: Payments (Rial gateway + Crypto), pending orders, transactions, manual adjust & branding.
  */
+/**
+ * TAB: Official TelAd Telegram bot (token, webhook, notifications, linked users).
+ */
+function telad_admin_tab_bot( $settings ) {
+    global $wpdb;
+    $bot        = telad_bot_settings();
+    $relay_ok   = telad_bot_relay_ready();
+    $wh_status  = get_option( 'telad_bot_webhook_status', array() );
+    $wh_live    = telad_bot_webhook_info();
+    $linked_cnt = (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$wpdb->users} u INNER JOIN {$wpdb->usermeta} m ON m.user_id = u.ID AND m.meta_key = 'telad_tg_id' WHERE m.meta_value <> '' AND m.meta_value <> '0'" );
+    $linked     = get_users( array( 'meta_key' => 'telad_tg_id', 'meta_value_num' => 0, 'meta_compare' => '>', 'number' => 15, 'orderby' => 'registered', 'order' => 'DESC' ) );
+    ?>
+    <div class="telad-status-grid" style="margin-top:0;">
+        <div class="telad-status-box">
+            <h3>وضعیت ربات</h3>
+            <?php echo $bot['enabled'] ? telad_admin_pill( 'فعال', 'green' ) : telad_admin_pill( 'غیرفعال', 'muted' ); // phpcs:ignore ?>
+        </div>
+        <div class="telad-status-box">
+            <h3>یوزرنیم ربات</h3>
+            <strong style="font-size:18px;" dir="ltr"><?php echo $bot['username'] ? '@' . esc_html( $bot['username'] ) : '—'; ?></strong>
+        </div>
+        <div class="telad-status-box">
+            <h3>کاربران متصل</h3>
+            <strong style="font-size:20px;"><?php echo esc_html( telad_fa_digits( $linked_cnt ) ); ?></strong>
+        </div>
+        <div class="telad-status-box">
+            <h3>وبهوک تلگرام</h3>
+            <?php
+            if ( is_wp_error( $wh_live ) ) {
+                echo telad_admin_pill( 'ثبت نشده', 'red' ); // phpcs:ignore
+            } elseif ( ! empty( $wh_live['url'] ) ) {
+                echo telad_admin_pill( 'ثبت شده', 'green' ); // phpcs:ignore
+                if ( ! empty( $wh_live['last_error_message'] ) ) {
+                    echo '<p class="telad-adm-muted" style="margin:6px 0 0;">آخرین خطا: ' . esc_html( $wh_live['last_error_message'] ) . '</p>';
+                }
+            } else {
+                echo telad_admin_pill( 'ثبت نشده', 'amber' ); // phpcs:ignore
+            }
+            ?>
+        </div>
+    </div>
+
+    <div class="telad-adm-card" style="margin-top:16px;">
+        <div class="telad-adm-card-head">
+            <div>
+                <h2>ربات رسمی تلگرام تلاد</h2>
+                <p class="telad-adm-muted">ربات روی سرور خارج (Relay) اجرا می‌شود؛ شما فقط توکن را اینجا وارد می‌کنید و تلاد خودش وبهوک را ثبت می‌کند. کاربران از داخل ربات به داشبورد (Mini App) دسترسی دارند و اعلان شارژ، کمپین و تیکت دریافت می‌کنند.</p>
+            </div>
+        </div>
+
+        <?php if ( ! $relay_ok ) : ?>
+            <div class="telad-adm-alert telad-adm-alert-error">برای فعال‌سازی ربات، ابتدا در تب «API تلگرام و سرور خارج» آدرس و کلید Relay را ذخیره و تست کنید. ربات هم از همان مسیر به تلگرام متصل می‌شود.</div>
+        <?php endif; ?>
+
+        <form method="post" class="telad-adm-form">
+            <?php wp_nonce_field( 'telad_admin_save', 'telad_admin_nonce' ); ?>
+            <input type="hidden" name="telad_admin_action" value="save_bot">
+            <input type="hidden" name="telad_return_page" value="telad-admin-bot">
+
+            <label class="telad-toggle-row"><input type="checkbox" name="bot_enabled" value="1" <?php checked( ! empty( $settings['bot_enabled'] ) ); ?>> فعال‌سازی ربات رسمی تلگرام</label>
+
+            <div class="telad-inline-grid" style="grid-template-columns:repeat(2,minmax(0,1fr));margin-top:14px;">
+                <label>یوزرنیم ربات (بدون @)
+                    <input type="text" name="bot_username" dir="ltr" value="<?php echo esc_attr( $settings['bot_username'] ?? '' ); ?>" placeholder="telad_ir_bot">
+                </label>
+                <label>توکن ربات (از @BotFather)
+                    <input type="password" name="bot_token" dir="ltr" autocomplete="off" value="" placeholder="<?php echo ! empty( $settings['bot_token'] ) ? 'ذخیره شده — برای تغییر مقدار جدید وارد کنید' : '123456789:AAH...'; ?>">
+                </label>
+                <label>حداقل اعضای کانال مقصد (قانون Telegram Ads)
+                    <input type="number" name="min_channel_subs" min="0" step="100" value="<?php echo (int) ( $settings['min_channel_subs'] ?? 1000 ); ?>">
+                </label>
+            </div>
+
+            <label class="telad-toggle-row" style="margin-top:12px;"><input type="checkbox" name="bot_notify_users" value="1" <?php checked( ! empty( $settings['bot_notify_users'] ) ); ?>> ارسال اعلان به کاربران (شارژ کیف پول، ثبت کمپین، پاسخ تیکت)</label>
+            <label class="telad-toggle-row"><input type="checkbox" name="bot_notify_admins" value="1" <?php checked( ! empty( $settings['bot_notify_admins'] ) ); ?>> ارسال اعلان به مدیران متصل (کمپین جدید، تیکت جدید)</label>
+
+            <div class="telad-adm-submit-row">
+                <button type="submit" class="telad-adm-btn telad-adm-btn-primary">ذخیره و ثبت وبهوک ربات</button>
+            </div>
+        </form>
+
+        <form method="post" style="margin-top:8px;">
+            <?php wp_nonce_field( 'telad_admin_save', 'telad_admin_nonce' ); ?>
+            <input type="hidden" name="telad_admin_action" value="bot_resync">
+            <input type="hidden" name="telad_return_page" value="telad-admin-bot">
+            <button type="submit" class="telad-adm-btn telad-adm-btn-outline telad-adm-btn-sm">ثبت مجدد وبهوک (Sync Webhook)</button>
+        </form>
+    </div>
+
+    <div class="telad-adm-card" style="margin-top:16px;">
+        <div class="telad-adm-card-head"><h2>راهنمای راه‌اندازی ربات</h2></div>
+        <ol class="telad-adm-muted" style="line-height:2;margin:0;padding-inline-start:20px;">
+            <li>در تلگرام به <code>@BotFather</code> پیام دهید و با <code>/newbot</code> یک ربات بسازید.</li>
+            <li>توکن دریافتی را در کادر «توکن ربات» بالا وارد کنید و «ذخیره و ثبت وبهوک» را بزنید.</li>
+            <li>برای فعال کردن دکمه‌ی Mini App داخل ربات، در @BotFather دستور <code>/setmenubutton</code> را اجرا و آدرس <code dir="ltr"><?php echo esc_html( telad_get_dashboard_url() ); ?></code> را وارد کنید.</li>
+            <li>سایت باید HTTPS داشته باشد؛ وبهوک از طریق سرور خارج (Relay) به سایت منتقل می‌شود.</li>
+            <li>کاربران از «تنظیمات ← اتصال به ربات تلگرام» حساب خود را متصل می‌کنند و از داخل تلگرام وارد Mini App می‌شوند.</li>
+        </ol>
+    </div>
+
+    <div class="telad-adm-card" style="margin-top:16px;">
+        <div class="telad-adm-card-head"><h2>آخرین کاربران متصل</h2></div>
+        <div class="telad-wallet-table-wrap">
+            <table class="widefat striped telad-adm-table">
+                <thead><tr><th>کاربر</th><th>تلگرام</th><th>تاریخ اتصال</th></tr></thead>
+                <tbody>
+                <?php if ( empty( $linked ) ) : ?>
+                    <tr><td colspan="3">هنوز کاربری حساب خود را به ربات متصل نکرده است.</td></tr>
+                <?php else : foreach ( $linked as $u ) : ?>
+                    <tr>
+                        <td><strong><?php echo esc_html( $u->display_name ); ?></strong><br><small><?php echo esc_html( $u->user_email ); ?></small></td>
+                        <td dir="ltr">
+                            <?php
+                            $tgu = (string) get_user_meta( $u->ID, 'telad_tg_username', true );
+                            $tgn = (string) get_user_meta( $u->ID, 'telad_tg_name', true );
+                            echo esc_html( $tgu ? '@' . $tgu : ( $tgn ? $tgn : get_user_meta( $u->ID, 'telad_tg_id', true ) ) );
+                            ?>
+                        </td>
+                        <td><?php echo esc_html( telad_fa_digits( (string) get_user_meta( $u->ID, 'telad_tg_linked_at', true ) ) ); ?></td>
+                    </tr>
+                <?php endforeach; endif; ?>
+                </tbody>
+            </table>
+        </div>
+    </div>
+    <?php
+}
+
 function telad_admin_tab_payments( $settings ) {
     global $wpdb;
     $users     = get_users( array( 'number' => 200, 'fields' => array( 'ID', 'display_name', 'user_email' ) ) );
@@ -1889,7 +2065,7 @@ function telad_register_wp_dashboard_widget() {
         $acc = $st['account'];
         $mode_lbl = array( 'demo' => 'دمو', 'relay' => 'پل سرور خارج', 'live' => 'مستقیم Live' );
         ?>
-        <div dir="rtl" style="font-family:TelAdFont,Tahoma,sans-serif;line-height:2;">
+        <div dir="rtl" style="font-family:TelAdBody,Tahoma,sans-serif;line-height:2;">
             <p style="margin-top:0;">
                 حالت اجرا: <strong><?php echo esc_html( $mode_lbl[ $st['api_mode'] ] ?? $st['api_mode'] ); ?></strong><br>
                 Relay: <?php echo ! empty( $rs['ok'] ) && ! empty( $rs['telegram_ok'] ) ? '<span style="color:#059669;font-weight:700;">متصل ✓</span>' : ( empty( $rs ) ? '<span style="color:#b45309;">تست نشده</span>' : '<span style="color:#dc2626;">خطا</span>' ); ?><br>

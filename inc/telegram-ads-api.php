@@ -52,12 +52,65 @@ class TelAd_Telegram_Ads_API {
             'RELAY_NOT_CONFIGURED'     => 'فایل Relay هنوز پیکربندی نشده است.',
             'RELAY_INVALID_ACTION'     => 'درخواست نامعتبر به Relay.',
             'RELAY_UPLOAD_FAILED'      => 'آپلود فایل به تلگرام از طریق Relay ناموفق بود.',
+            'RELAY_BOT_TOKEN_MISSING'  => 'توکن ربات هنوز روی سرور خارج (Relay) ثبت نشده است؛ از پنل مدیریت «ثبت وبهوک ربات» را بزنید.',
+            'RELAY_BOT_TOKEN_INVALID'  => 'توکن ربات تلگرام نامعتبر است. آن را از @BotFather دوباره بگیرید.',
+            'RELAY_BOT_WEBHOOK_FAILED' => 'ثبت وبهوک ربات در تلگرام ناموفق بود.',
+            'RELAY_BOT_WEBHOOK_INVALID'=> 'آدرس وبهوک باید HTTPS باشد.',
         );
         $msg = $map[ $code ] ?? ( 'خطای Relay: ' . $code );
         if ( $extra ) {
             $msg .= ' (' . $extra . ')';
         }
         return new WP_Error( 'relay_error', $msg );
+    }
+
+    /**
+     * Translate Telegram Ads API error codes to friendly Persian messages.
+     */
+    public static function friendly_tg_error( $code ) {
+        $code = strtoupper( trim( (string) $code ) );
+        $s    = telad_get_settings();
+        $min  = (int) ( $s['min_channel_subs'] ?? 1000 );
+
+        $map = array(
+            'CHANNEL_TOO_SMALL'          => 'کانال مقصد هنوز به حداقل اعضای لازم برای Telegram Ads نرسیده است (حداقل ' . telad_fa_digits( number_format( $min ) ) . ' عضو). ابتدا اعضای کانال را افزایش دهید و دوباره تلاش کنید.',
+            'TARGET_CHANNEL_TOO_SMALL'   => 'کانال مقصد هنوز به حداقل اعضای لازم برای Telegram Ads نرسیده است. ابتدا اعضای کانال را افزایش دهید.',
+            'CHANNEL_NOT_FOUND'          => 'کانال مقصد در تلگرام پیدا نشد. آیدی کانال را بررسی کنید.',
+            'TARGET_CHANNEL_NOT_FOUND'   => 'کانال مقصد در تلگرام پیدا نشد. آیدی کانال را بررسی کنید.',
+            'CHANNEL_PRIVATE'            => 'کانال مقصد خصوصی است؛ برای Telegram Ads کانال باید عمومی و دارای یوزرنیم باشد.',
+            'CHANNEL_NOT_PUBLIC'         => 'کانال مقصد عمومی نیست؛ ابتدا یک لینک عمومی (یوزرنیم) برای کانال بسازید.',
+            'AD_TOO_LONG'                => 'متن تبلیغ از حد مجاز (۱۶۰ کاراکتر) بلندتر است.',
+            'AD_TEXT_TOO_LONG'           => 'متن تبلیغ از حد مجاز (۱۶۰ کاراکتر) بلندتر است.',
+            'BUDGET_TOO_SMALL'           => 'بودجه‌ی ثبت‌شده برای این کمپین در Telegram Ads کمتر از حد مجاز است.',
+            'CPM_TOO_LOW'                => 'قیمت هر هزار نمایش از حداقل مجاز Telegram Ads کمتر است.',
+            'CPM_TOO_SMALL'              => 'قیمت هر هزار نمایش از حداقل مجاز Telegram Ads کمتر است.',
+            'ACCOUNT_NOT_READY'          => 'حساب Telegram Ads هنوز تأیید نشده یا بودجه‌ی آن کافی نیست.',
+            'ACCOUNT_BUDGET_TOO_SMALL'   => 'بودجه‌ی حساب Telegram Ads شما کافی نیست؛ لطفاً حساب تبلیغاتی را شارژ کنید.',
+            'NOT_ENOUGH_BUDGET'          => 'بودجه‌ی حساب Telegram Ads شما کافی نیست؛ لطفاً حساب تبلیغاتی را شارژ کنید.',
+            'AD_NOT_APPROVED'            => 'این تبلیغ توسط بازبینی Telegram Ads تأیید نشد.',
+            'AD_ALREADY_DECLINED'        => 'این تبلیغ قبلاً توسط Telegram Ads رد شده است.',
+            'AD_ALREADY_STOPPED'         => 'این تبلیغ قبلاً متوقف شده است.',
+            'TOO_MANY_ADS'               => 'تعداد تبلیغات فعال یا در انتظار بازبینی بیش از حد مجاز Telegram Ads است.',
+            'WRONG_WEBSITE_URL'          => 'آدرس وب‌سایت مقصد برای Telegram Ads معتبر نیست.',
+            'WEBSITE_URL_INVALID'        => 'آدرس وب‌سایت مقصد برای Telegram Ads معتبر نیست.',
+            'BAD_AD_TEXT'                => 'متن تبلیغ مورد قبول Telegram Ads نیست؛ لطفاً آن را بازنویسی کنید.',
+            'AD_TEXT_INVALID'            => 'متن تبلیغ مورد قبول Telegram Ads نیست؛ لطفاً آن را بازنویسی کنید.',
+            'CHANNEL_TOO_MANY'           => 'تعداد کانال‌های هدف بیش از حد مجاز است.',
+        );
+
+        if ( isset( $map[ $code ] ) ) {
+            return $map[ $code ];
+        }
+        return 'Telegram Ads این درخواست را نپذیرفت (' . $code . '). لطفاً تنظیمات کمپین را بررسی کنید یا با پشتیبانی تماس بگیرید.';
+    }
+
+    /**
+     * Public relay transport (used by the Telegram bot module too).
+     *
+     * @return array|WP_Error
+     */
+    public static function relay_request( $payload ) {
+        return self::relay_json( $payload );
     }
 
     /**
@@ -224,7 +277,7 @@ class TelAd_Telegram_Ads_API {
         // Telegram-level error (HTTP 200 with ok:false).
         if ( empty( $json['ok'] ) ) {
             $err = isset( $json['error'] ) ? (string) $json['error'] : 'UNKNOWN_TELEGRAM_ADS_ERROR';
-            return new WP_Error( 'tg_api_error', 'خطای Telegram Ads API: ' . $err, $json );
+            return new WP_Error( 'tg_api_error', self::friendly_tg_error( $err ), $json );
         }
 
         return $json;
@@ -451,6 +504,8 @@ class TelAd_Telegram_Ads_API {
                 'photo_url'  => '',
                 'is_private' => 0 === strpos( $handle, 'https://' ) ? 1 : 0,
                 'is_bot'     => $is_bot,
+                'members_count' => $is_bot ? 0 : 12480,
+                'min_subs'      => self::min_channel_subs(),
                 'is_demo'    => true,
             );
         }
@@ -478,6 +533,8 @@ class TelAd_Telegram_Ads_API {
                 'photo_url'  => (string) ( $r['photo_url'] ?? '' ),
                 'is_private' => ! empty( $r['is_private'] ) ? 1 : 0,
                 'is_bot'     => $is_bot,
+                'members_count' => (int) ( function_exists( 'telad_bot_channel_members' ) ? telad_bot_channel_members( $handle ) : 0 ) ?: (int) ( $r['participants_count'] ?? $r['subscribers_count'] ?? 0 ),
+                'min_subs'      => self::min_channel_subs(),
                 'is_demo'    => false,
             );
             set_transient( $cache_key, $info, HOUR_IN_SECONDS );
@@ -485,6 +542,14 @@ class TelAd_Telegram_Ads_API {
         }
 
         return $last ? $last : new WP_Error( 'channel_info_failed', 'دریافت اطلاعات کانال ممکن نشد.' );
+    }
+
+    /**
+     * Minimum subscribers for the destination channel (Telegram Ads rule), configurable in admin.
+     */
+    public static function min_channel_subs() {
+        $s = telad_get_settings();
+        return max( 0, (int) ( $s['min_channel_subs'] ?? 1000 ) );
     }
 
     /* -----------------------------------------------------------------

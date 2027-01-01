@@ -67,6 +67,8 @@ function telad_ticket_create( $user_id, $subject, $category, $priority, $message
         'created_at' => current_time( 'mysql' ),
     ) );
 
+    do_action( 'telad_ticket_created', $tid, (int) $user_id, $subject );
+
     return $tid;
 }
 
@@ -107,6 +109,8 @@ function telad_ticket_reply( $ticket_id, $message, $is_admin = false, $user_id =
         ),
         array( 'id' => $ticket_id )
     );
+
+    do_action( 'telad_ticket_replied', $ticket_id, (bool) $is_admin, (int) $ticket['user_id'], $message );
 
     return true;
 }

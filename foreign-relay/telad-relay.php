@@ -20,14 +20,15 @@
  *
  *  نیازمندی‌ها: PHP 7.0+ با افزونه cURL (در تمام هاست‌های cPanel فعال است).
  *
- *  @version 1.1.0
+ *  @version 1.2.0
  */
 
 header( 'X-Robots-Tag: noindex, nofollow', true );
 header( 'X-Content-Type-Options: nosniff', true );
 
-define( 'TELAD_RELAY_VERSION', '1.1.0' );
+define( 'TELAD_RELAY_VERSION', '1.2.0' );
 define( 'TELAD_TG_BASE', 'https://promoteapi.telegram.org/' );
+define( 'TELAD_BOT_BASE', 'https://api.telegram.org/bot' );
 
 /* ------------------------------------------------------------------
  * Whitelisted Telegram Ads API methods (prevents arbitrary proxying).
@@ -180,6 +181,11 @@ function telad_relay_has_curl() {
     return function_exists( 'curl_init' );
 }
 
+function esc_url_raw_relay( $url ) {
+    $url = trim( (string) $url );
+    return preg_replace( '/[\x00-\x20\x7F]/', '', $url );
+}
+
 function telad_relay_client_ip() {
     $ip = $_SERVER['REMOTE_ADDR'] ?? '';
     return preg_replace( '/[^0-9a-fA-F:.]/', '', (string) $ip );
@@ -244,6 +250,74 @@ function telad_relay_call_telegram( $method, $params, $token, $idempotency_key =
 
     telad_relay_log( $method . ' | ok=' . ( ! empty( $json['ok'] ) ? 'true' : 'false' ) . ( empty( $json['ok'] ) && isset( $json['error'] ) ? ' | ' . $json['error'] : '' ) );
     telad_relay_json( $json );
+}
+
+/* ------------------------------------------------------------------
+ * Bot API (official TelAd Telegram bot) helpers
+ * ------------------------------------------------------------------ */
+function telad_relay_allowed_bot_methods() {
+    return array(
+        'getMe', 'getWebhookInfo', 'setWebhook', 'deleteWebhook', 'setMyCommands', 'getMyCommands',
+        'setMyDescription', 'setChatMenuButton', 'getChatMenuButton',
+        'sendMessage', 'editMessageText', 'answerCallbackQuery', 'deleteMessage',
+        'getChat', 'getChatMember', 'getChatMemberCount', 'getUserProfilePhotos', 'getFile',
+        'sendChatAction', 'setMyShortDescription',
+    );
+}
+
+/** Merge extra keys into the config file without losing the encrypted tokens. */
+function telad_relay_patch_config( $patch ) {
+    $config = telad_relay_load_config();
+    if ( ! is_array( $patch ) || ! $config ) {
+        return false;
+    }
+    $config = array_merge( $config, $patch );
+    $path   = telad_relay_config_path();
+    if ( ! $path ) {
+        return false;
+    }
+    $php = "<?php\n// TelAd Relay private config — DO NOT expose this file.\nreturn " . var_export( $config, true ) . ";\n";
+    return false !== @file_put_contents( $path, $php, LOCK_EX );
+}
+
+function telad_relay_encrypt( $value, $secret ) {
+    $key    = hash( 'sha256', 'telad-relay-key|' . $secret, true );
+    $iv     = random_bytes( 16 );
+    $cipher = openssl_encrypt( $value, 'AES-256-CBC', $key, OPENSSL_RAW_DATA, $iv );
+    return $cipher ? base64_encode( $iv . $cipher ) : '';
+}
+
+function telad_relay_decrypt( $blob, $secret ) {
+    $raw = base64_decode( (string) $blob );
+    if ( strlen( $raw ) < 17 ) {
+        return '';
+    }
+    $key  = hash( 'sha256', 'telad-relay-key|' . $secret, true );
+    $out  = openssl_decrypt( substr( $raw, 16 ), 'AES-256-CBC', $key, OPENSSL_RAW_DATA, substr( $raw, 0, 16 ) );
+    return $out ? $out : '';
+}
+
+/** POST JSON to https://api.telegram.org/bot<token>/<method>. Returns decoded array or false. */
+function telad_relay_call_bot( $method, $params, $token, $timeout = 30 ) {
+    $ch = curl_init( TELAD_BOT_BASE . $token . '/' . $method );
+    curl_setopt_array( $ch, array(
+        CURLOPT_POST           => true,
+        CURLOPT_POSTFIELDS     => json_encode( empty( $params ) ? new stdClass() : $params, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES ),
+        CURLOPT_HTTPHEADER     => array( 'Content-Type: application/json; charset=utf-8', 'Accept: application/json' ),
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_TIMEOUT        => $timeout,
+        CURLOPT_CONNECTTIMEOUT => 12,
+        CURLOPT_SSL_VERIFYPEER => true,
+    ) );
+    $body = curl_exec( $ch );
+    $err  = curl_error( $ch );
+    curl_close( $ch );
+    if ( false === $body ) {
+        telad_relay_log( 'BOT CURL FAIL ' . $method . ' | ' . $err );
+        return false;
+    }
+    $json = json_decode( $body, true );
+    return is_array( $json ) ? $json : false;
 }
 
 function telad_relay_upload_telegram( $method, $token, $file ) {
@@ -375,6 +449,37 @@ if ( 'POST' !== $method_http ) {
 }
 
 $config = telad_relay_load_config();
+
+// 1.5) Incoming Telegram bot webhook (pushed by Telegram itself).
+$tg_secret_header = (string) ( $_SERVER['HTTP_X_TELEGRAM_BOT_API_SECRET_TOKEN'] ?? '' );
+if ( $tg_secret_header && ! empty( $config['webhook_secret'] ) && hash_equals( (string) $config['webhook_secret'], $tg_secret_header ) ) {
+    $raw_update = file_get_contents( 'php://input' );
+    $target     = (string) ( $config['webhook_url'] ?? '' );
+    if ( $target && telad_relay_has_curl() ) {
+        $ch = curl_init( $target );
+        curl_setopt_array( $ch, array(
+            CURLOPT_POST           => true,
+            CURLOPT_POSTFIELDS     => $raw_update,
+            CURLOPT_HTTPHEADER     => array(
+                'Content-Type: application/json; charset=utf-8',
+                'X-TelAd-Webhook-Key: ' . (string) $config['webhook_secret'],
+            ),
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_TIMEOUT        => 15,
+            CURLOPT_CONNECTTIMEOUT => 8,
+            CURLOPT_SSL_VERIFYPEER => true,
+        ) );
+        $fw   = curl_exec( $ch );
+        $code = (int) curl_getinfo( $ch, CURLINFO_HTTP_CODE );
+        curl_close( $ch );
+        telad_relay_log( 'BOT WEBHOOK forwarded to site | HTTP ' . $code . ( false === $fw ? ' | forward failed' : '' ) );
+    } else {
+        telad_relay_log( 'BOT WEBHOOK received but webhook_url is empty' );
+    }
+    header( 'Content-Type: application/json; charset=utf-8' );
+    echo '{"ok":true}';
+    exit;
+}
 
 // 2) First-time setup form (HTML POST) — only when not configured.
 if ( ! empty( $_POST['telad_relay_setup'] ) ) {
@@ -527,11 +632,76 @@ switch ( $action ) {
         if ( strlen( $new_token ) < 8 ) {
             telad_relay_error( 'RELAY_TOKEN_INVALID' );
         }
+        $bot_backup = array_intersect_key( $config, array_flip( array( 'bot_token_enc', 'webhook_url', 'webhook_secret', 'bot_updated_at' ) ) );
         if ( ! telad_relay_save_config( $provided_secret, $new_token ) ) {
             telad_relay_error( 'RELAY_SETUP_WRITE_FAILED' );
         }
+        if ( $bot_backup ) {
+            telad_relay_patch_config( $bot_backup );
+        }
         telad_relay_log( 'TOKEN updated from ' . telad_relay_client_ip() );
         telad_relay_json( array( 'ok' => true, 'message' => 'Token updated.' ) );
+        break;
+
+    case 'set_bot':
+        $bot_token   = trim( (string) ( $body['token'] ?? '' ) );
+        $webhook_url = esc_url_raw_relay( (string) ( $body['webhook_url'] ?? '' ) );
+        $bot_secret  = (string) ( $body['secret'] ?? '' );
+        $commands    = isset( $body['commands'] ) && is_array( $body['commands'] ) ? $body['commands'] : array();
+
+        if ( ! preg_match( '/^\d{6,14}:[A-Za-z0-9_-]{30,40}$/', $bot_token ) ) {
+            telad_relay_error( 'RELAY_BOT_TOKEN_INVALID', 'Bot token format is invalid.' );
+        }
+        if ( ! preg_match( '#^https://#i', $webhook_url ) || strlen( $bot_secret ) < 16 ) {
+            telad_relay_error( 'RELAY_BOT_WEBHOOK_INVALID', 'Webhook URL must be https and secret >= 16 chars.' );
+        }
+        if ( ! telad_relay_has_curl() ) {
+            telad_relay_error( 'RELAY_NO_CURL' );
+        }
+
+        $me = telad_relay_call_bot( 'getMe', array(), $bot_token );
+        if ( ! $me || empty( $me['ok'] ) ) {
+            telad_relay_error( 'RELAY_BOT_TOKEN_INVALID', $me ? (string) ( $me['description'] ?? '' ) : 'getMe failed' );
+        }
+
+        $enc = telad_relay_encrypt( $bot_token, $provided_secret );
+        if ( ! $enc || ! telad_relay_patch_config( array( 'bot_token_enc' => $enc, 'webhook_url' => $webhook_url, 'webhook_secret' => $bot_secret, 'bot_updated_at' => gmdate( 'c' ) ) ) ) {
+            telad_relay_error( 'RELAY_SETUP_WRITE_FAILED' );
+        }
+
+        $wh = telad_relay_call_bot( 'setWebhook', array(
+            'url'                   => $webhook_url,
+            'secret_token'          => $bot_secret,
+            'allowed_updates'       => array( 'message', 'callback_query' ),
+            'drop_pending_updates'  => true,
+            'max_connections'       => 40,
+        ), $bot_token );
+        if ( ! $wh || empty( $wh['ok'] ) ) {
+            telad_relay_error( 'RELAY_BOT_WEBHOOK_FAILED', $wh ? (string) ( $wh['description'] ?? '' ) : 'setWebhook failed' );
+        }
+        if ( $commands ) {
+            telad_relay_call_bot( 'setMyCommands', array( 'commands' => $commands ), $bot_token, 15 );
+        }
+        telad_relay_log( 'BOT configured: @' . ( $me['result']['username'] ?? '?' ) );
+        telad_relay_json( array( 'ok' => true, 'me' => $me['result'] ?? array(), 'webhook' => array( 'url' => $webhook_url ) ) );
+        break;
+
+    case 'bot':
+        $bot_method = (string) ( $body['method'] ?? '' );
+        if ( ! in_array( $bot_method, telad_relay_allowed_bot_methods(), true ) ) {
+            telad_relay_error( 'RELAY_METHOD_NOT_ALLOWED', $bot_method );
+        }
+        $bot_token = telad_relay_decrypt( (string) ( $config['bot_token_enc'] ?? '' ), $provided_secret );
+        if ( empty( $bot_token ) ) {
+            telad_relay_error( 'RELAY_BOT_TOKEN_MISSING', 'Bot token is not configured on this relay yet.' );
+        }
+        $bot_params = isset( $body['params'] ) && is_array( $body['params'] ) ? $body['params'] : array();
+        $res        = telad_relay_call_bot( $bot_method, $bot_params, $bot_token );
+        if ( false === $res ) {
+            telad_relay_json( array( 'ok' => false, 'relay_error' => true, 'error' => 'RELAY_NO_CONNECTION', 'detail' => 'api.telegram.org unreachable' ) );
+        }
+        telad_relay_log( 'BOT ' . $bot_method . ' | ok=' . ( ! empty( $res['ok'] ) ? 'true' : 'false' ) );
+        telad_relay_json( $res );
         break;
 
     case 'logs':

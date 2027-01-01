@@ -10,5 +10,5 @@ html {
 body {
     direction: rtl;
     unicode-bidi: embed;
-    font-family: 'TelAdFont', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Tahoma, sans-serif;
+    font-family: 'TelAdBody', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Tahoma, sans-serif;
 }

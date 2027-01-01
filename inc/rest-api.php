@@ -108,6 +108,37 @@ add_action( 'rest_api_init', function () {
         'callback'            => 'telad_rest_ticket_get',
         'permission_callback' => $panel_perm,
     ) );
+
+    // Official Telegram bot: updates forwarded by the foreign relay.
+    register_rest_route( $ns, '/telegram/webhook', array(
+        'methods'             => 'POST',
+        'callback'            => 'telad_rest_telegram_webhook',
+        'permission_callback' => 'telad_rest_verify_bot_webhook',
+    ) );
+
+    // Telegram Mini App login (signed initData — no cookie needed to call).
+    register_rest_route( $ns, '/telegram/webapp-auth', array(
+        'methods'             => 'POST',
+        'callback'            => 'telad_rest_telegram_webapp_auth',
+        'permission_callback' => '__return_true',
+    ) );
+
+    // Link / unlink the Telegram account from the dashboard.
+    register_rest_route( $ns, '/telegram/status', array(
+        'methods'             => 'GET',
+        'callback'            => 'telad_rest_telegram_status',
+        'permission_callback' => $panel_perm,
+    ) );
+    register_rest_route( $ns, '/telegram/link-code', array(
+        'methods'             => 'POST',
+        'callback'            => 'telad_rest_telegram_link_code',
+        'permission_callback' => $login_perm,
+    ) );
+    register_rest_route( $ns, '/telegram/unlink', array(
+        'methods'             => 'POST',
+        'callback'            => 'telad_rest_telegram_unlink',
+        'permission_callback' => $login_perm,
+    ) );
     register_rest_route( $ns, '/tickets/(?P<id>\d+)/reply', array(
         'methods'             => 'POST',
         'callback'            => 'telad_rest_ticket_reply',
@@ -335,7 +366,26 @@ function telad_rest_get_dashboard( WP_REST_Request $request ) {
             'notify_low_budget' => 1,
             'company_name'      => '',
         ) ),
+        'telegram'     => telad_rest_telegram_status_data( $user_id ),
     ) ) );
+}
+
+/**
+ * Telegram bot link status for a user (used by dashboard payload + /telegram/status).
+ */
+function telad_rest_telegram_status_data( $user_id ) {
+    $bot  = telad_bot_settings();
+    $link = $user_id ? telad_bot_user_link( $user_id ) : null;
+
+    return array(
+        'enabled'  => (bool) $bot['enabled'],
+        'username' => $bot['username'],
+        'ready'    => '' !== $bot['token'] && telad_bot_relay_ready(),
+        'linked'   => (bool) $link,
+        'tg_username' => $link ? $link['username'] : '',
+        'tg_name'     => $link ? $link['name'] : '',
+        'linked_at'   => $link ? $link['at'] : '',
+    );
 }
 
 /* ==================================================================
@@ -620,6 +670,27 @@ function telad_rest_create_campaign( WP_REST_Request $request ) {
         return new WP_Error( 'insufficient_balance', 'موجودی کیف‌پول شما (' . telad_format_toman( $wallet['balance'] ) . ') کافی نیست. لطفاً ابتدا از بخش کیف‌پول حساب خود را شارژ کنید.', array( 'status' => 402 ) );
     }
 
+    // Telegram Ads rejects destination channels below the minimum size (CHANNEL_TOO_SMALL).
+    // Check it before charging the wallet so the user gets a clear message and no failed charge.
+    if ( 'channel' === $promote_type && TelAd_Telegram_Ads_API::is_live() && 'search_result' !== $placement ) {
+        $chan_info = TelAd_Telegram_Ads_API::get_target_channel( $target_handle );
+        if ( is_wp_error( $chan_info ) ) {
+            return new WP_Error( 'target_channel_missing', 'کانال مقصد در تلگرام پیدا نشد: ' . $chan_info->get_error_message(), array( 'status' => 422 ) );
+        }
+        $members = (int) ( $chan_info['members_count'] ?? 0 );
+        $min_sub = (int) ( $chan_info['min_subs'] ?? 0 );
+        if ( ! empty( $chan_info['is_private'] ) ) {
+            return new WP_Error( 'channel_private', 'کانال مقصد خصوصی است. برای Telegram Ads کانال باید عمومی و دارای یوزرنیم باشد.', array( 'status' => 422 ) );
+        }
+        if ( $members > 0 && $min_sub > 0 && $members < $min_sub ) {
+            return new WP_Error(
+                'channel_too_small',
+                'کانال مقصد فقط ' . telad_fa_digits( number_format( $members ) ) . ' عضو دارد؛ Telegram Ads حداقل ' . telad_fa_digits( number_format( $min_sub ) ) . ' عضو برای کانال مقصد لازم دارد (کد CHANNEL_TOO_SMALL).',
+                array( 'status' => 422, 'members_count' => $members, 'min_subs' => $min_sub )
+            );
+        }
+    }
+
     $row['target_config'] = wp_json_encode( $target_config );
     $row['target_channels'] = wp_json_encode( $target_channels );
     $row['activate_at']   = null;
@@ -670,8 +741,11 @@ function telad_rest_create_campaign( WP_REST_Request $request ) {
             ),
             array( 'id' => $campaign_id )
         );
+        do_action( 'telad_campaign_failed', $campaign_id, $row, $api_result );
         return new WP_Error( 'api_error', $api_result->get_error_message() . ' — بودجه به کیف‌پول شما بازگشت.', array( 'status' => 422 ) );
     }
+
+    do_action( 'telad_campaign_created', $campaign_id, $row, $api_result );
 
     $wpdb->update(
         $wpdb->prefix . 'telad_campaigns',

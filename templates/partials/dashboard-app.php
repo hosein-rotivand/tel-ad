@@ -269,78 +269,141 @@ $max_upload  = size_format( wp_max_upload_size() );
             <div class="telad-create-grid">
                 <div class="telad-create-form-col">
 
-                    <!-- ============ AI MODE (default) ============ -->
+                    <!-- ============ AI MODE (default) — step-by-step wizard ============ -->
                     <div class="telad-create-panel is-active" id="telad-ai-panel">
-                        <div class="telad-card telad-step">
-                            <div class="telad-step-head">
-                                <span class="telad-step-num">۱</span>
-                                <div>
-                                    <h3>مقصد تبلیغ</h3>
-                                    <p>آیدی کانال یا ربات خود را وارد کنید (می‌توانید آیدی رقیب را هم برای مشاهده وارد کنید)</p>
-                                </div>
+                        <div class="telad-wizard" id="ai-wizard" data-step="1">
+                            <div class="telad-stepper" id="ai-stepper" role="tablist">
+                                <button type="button" class="telad-stepper-item is-active" data-step="1"><span class="telad-stepper-dot">۱</span><span class="telad-stepper-label">مقصد</span></button>
+                                <span class="telad-stepper-line"></span>
+                                <button type="button" class="telad-stepper-item" data-step="2"><span class="telad-stepper-dot">۲</span><span class="telad-stepper-label">بودجه و هدف</span></button>
+                                <span class="telad-stepper-line"></span>
+                                <button type="button" class="telad-stepper-item" data-step="3"><span class="telad-stepper-dot">۳</span><span class="telad-stepper-label">متن تبلیغ</span></button>
+                                <span class="telad-stepper-line"></span>
+                                <button type="button" class="telad-stepper-item" data-step="4"><span class="telad-stepper-dot">۴</span><span class="telad-stepper-label">بازبینی و پرداخت</span></button>
                             </div>
-                            <div class="telad-handle-field">
-                                <span class="telad-handle-prefix">t.me/</span>
-                                <input type="text" id="ai-target-handle" dir="ltr" autocomplete="off" placeholder="your_channel" data-handle-for="ai">
-                            </div>
-                            <div class="telad-handle-card" id="ai-handle-card"></div>
-                        </div>
 
-                        <div class="telad-card telad-step">
-                            <div class="telad-step-head">
-                                <span class="telad-step-num">۲</span>
-                                <div>
-                                    <h3>هدف یا زمینه کاری</h3>
-                                    <p>بگویید تبلیغ برای چه کاری است؛ هوش مصنوعی متن‌های مناسب همان کار را می‌سازد</p>
-                                </div>
-                            </div>
-                            <textarea id="ai-goal" rows="3" class="telad-input telad-goal-textarea" maxlength="400" placeholder="مثلاً: فروش دوره‌های آنلاین زبان انگلیسی برای نوجوانان، جذب عضو واقعی برای کانال اخبار ورزشی، معرفی ربات رصد بازار بورس..."></textarea>
-                            <div class="telad-goal-chips" id="ai-goal-chips">
-                                <button type="button" data-goal="جذب عضو واقعی برای کانال">جذب عضو</button>
-                                <button type="button" data-goal="افزایش فروش محصولات فروشگاه آنلاین">افزایش فروش</button>
-                                <button type="button" data-goal="معرفی و استارت ربات تلگرام">استارت ربات</button>
-                                <button type="button" data-goal="برندینگ و افزایش بازدید کانال">برندینگ</button>
-                                <button type="button" data-goal="فروش دوره آموزشی آنلاین">دوره آموزشی</button>
-                            </div>
-                            <div class="telad-field-inline-grid">
-                                <div>
-                                    <label for="ai-budget">بودجه (تومان)</label>
-                                    <div class="telad-input-with-unit">
-                                        <input type="number" id="ai-budget" step="100000" min="<?php echo (int) ( $settings['min_budget'] ?? 500000 ); ?>" value="4000000">
-                                        <span class="telad-unit-label">تومان</span>
+                            <!-- Step 1: destination -->
+                            <div class="telad-card telad-step telad-wizard-panel is-active" data-wstep="1">
+                                <div class="telad-step-head">
+                                    <span class="telad-step-ico">🎯</span>
+                                    <div>
+                                        <h3>آیدی کانال یا ربات مقصد</h3>
+                                        <p>کاربر پس از کلیک روی تبلیغ کجا می‌رود؟ آیدی کانال یا ربات خود را وارد کنید (آیدی رقیب هم برای مشاهده کار می‌کند)</p>
                                     </div>
                                 </div>
-                                <div class="telad-field-btn">
-                                    <button type="button" class="telad-btn telad-btn-primary telad-btn-lg telad-btn-block telad-btn-ai" id="btn-generate-ai-campaign">
+                                <div class="telad-handle-field">
+                                    <span class="telad-handle-prefix">t.me/</span>
+                                    <input type="text" id="ai-target-handle" dir="ltr" autocomplete="off" placeholder="your_channel" data-handle-for="ai">
+                                </div>
+                                <div class="telad-handle-card" id="ai-handle-card"></div>
+                                <div class="telad-wizard-tip" id="ai-step1-tip">
+                                    <strong>نکته:</strong> طبق قوانین Telegram Ads کانال مقصد باید عمومی و دارای حداقل <span class="js-min-subs"><?php echo esc_html( telad_fa_digits( number_format( (int) ( $settings['min_channel_subs'] ?? 1000 ) ) ) ); ?></span> عضو باشد.
+                                </div>
+                                <div class="telad-wizard-nav">
+                                    <span class="telad-wizard-counter">مرحله ۱ از ۴</span>
+                                    <button type="button" class="telad-btn telad-btn-primary telad-btn-lg" data-wdir="next">ادامه: بودجه و هدف</button>
+                                </div>
+                            </div>
+
+                            <!-- Step 2: budget, speed & goal -->
+                            <div class="telad-card telad-step telad-wizard-panel" data-wstep="2">
+                                <div class="telad-step-head">
+                                    <span class="telad-step-ico">💰</span>
+                                    <div>
+                                        <h3>بودجه، سرعت نمایش و هدف تبلیغ</h3>
+                                        <p>مبلغ کمپین و نوع هدف را مشخص کنید؛ هوش مصنوعی متن‌های مناسب می‌سازد</p>
+                                    </div>
+                                </div>
+                                <label for="ai-budget" class="telad-mt">بودجه کمپین (تومان)</label>
+                                <div class="telad-input-with-unit">
+                                    <input type="number" id="ai-budget" step="100000" min="<?php echo (int) ( $settings['min_budget'] ?? 500000 ); ?>" value="4000000">
+                                    <span class="telad-unit-label">تومان</span>
+                                </div>
+                                <div class="telad-preset-pills" id="ai-budget-presets">
+                                    <button type="button" data-amount="2000000">۲ میلیون</button>
+                                    <button type="button" class="is-active" data-amount="4000000">۴ میلیون</button>
+                                    <button type="button" data-amount="10000000">۱۰ میلیون</button>
+                                </div>
+                                <label class="telad-mt">سرعت نمایش</label>
+                                <div class="telad-speed-grid" id="ai-speed-grid">
+                                    <?php foreach ( $plans as $plan ) :
+                                        $is_rec = ! empty( $plan['recommended'] );
+                                        ?>
+                                        <button type="button" class="telad-speed-card <?php echo $is_rec ? 'is-selected' : ''; ?>" data-slug="<?php echo esc_attr( $plan['slug'] ); ?>" data-price10k="<?php echo (int) $plan['price_per_10k']; ?>">
+                                            <div class="telad-speed-head">
+                                                <strong><?php echo esc_html( $plan['name'] ); ?></strong>
+                                                <?php if ( $is_rec ) : ?><span class="telad-rec-badge">✓ پیشنهادی</span><?php endif; ?>
+                                            </div>
+                                            <span class="telad-speed-sub"><?php echo esc_html( $plan['subtitle'] ); ?></span>
+                                        </button>
+                                    <?php endforeach; ?>
+                                </div>
+                                <label for="ai-goal" class="telad-mt">هدف یا زمینه کاری تبلیغ</label>
+                                <textarea id="ai-goal" rows="3" class="telad-input telad-goal-textarea" maxlength="400" placeholder="مثلاً: فروش دوره‌های آنلاین زبان انگلیسی برای نوجوانان، جذب عضو واقعی برای کانال اخبار ورزشی، معرفی ربات رصد بازار بورس..."></textarea>
+                                <div class="telad-goal-chips" id="ai-goal-chips">
+                                    <button type="button" data-goal="جذب عضو واقعی برای کانال">جذب عضو</button>
+                                    <button type="button" data-goal="افزایش فروش محصولات فروشگاه آنلاین">افزایش فروش</button>
+                                    <button type="button" data-goal="معرفی و استارت ربات تلگرام">استارت ربات</button>
+                                    <button type="button" data-goal="برندینگ و افزایش بازدید کانال">برندینگ</button>
+                                    <button type="button" data-goal="فروش دوره آموزشی آنلاین">دوره آموزشی</button>
+                                </div>
+                                <div class="telad-wizard-nav">
+                                    <button type="button" class="telad-btn telad-btn-outline telad-btn-lg" data-wdir="prev">بازگشت</button>
+                                    <span class="telad-wizard-counter">مرحله ۲ از ۴</span>
+                                    <button type="button" class="telad-btn telad-btn-primary telad-btn-lg telad-btn-ai" data-wdir="generate" id="btn-generate-ai-campaign">
                                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:18px;height:18px;vertical-align:-3px;margin-left:6px;"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9Z"/></svg>
-                                        ساخت متن تبلیغ با هوش مصنوعی
+                                        ساخت متن تبلیغ و ادامه
                                     </button>
                                 </div>
                             </div>
-                        </div>
 
-                        <div class="telad-card telad-step">
-                            <div class="telad-step-head">
-                                <span class="telad-step-num">۳</span>
-                                <div>
-                                    <h3>انتخاب متن و کانال‌های هدف</h3>
-                                    <p>روی هر متن کلیک کنید تا پیش‌نمایش زنده کنار صفحه به‌روز شود</p>
+                            <!-- Step 3: copy & channels -->
+                            <div class="telad-card telad-step telad-wizard-panel" data-wstep="3">
+                                <div class="telad-step-head">
+                                    <span class="telad-step-ico">✍️</span>
+                                    <div>
+                                        <h3>انتخاب متن تبلیغ و کانال‌های هدف</h3>
+                                        <p>روی هر متن کلیک کنید تا پیش‌نمایش زنده کنار صفحه به‌روز شود</p>
+                                    </div>
+                                </div>
+                                <div class="telad-ai-variants-list" id="ai-variants-list"></div>
+                                <details class="telad-advanced">
+                                    <summary>کانال‌های هدف پیشنهادی — <span id="ai-selected-channels-count">۰ کانال منتخب</span></summary>
+                                    <div class="telad-ai-channels-list" id="ai-channels-list"></div>
+                                </details>
+                                <div class="telad-wizard-nav">
+                                    <button type="button" class="telad-btn telad-btn-outline telad-btn-lg" data-wdir="prev">بازگشت</button>
+                                    <span class="telad-wizard-counter">مرحله ۳ از ۴</span>
+                                    <button type="button" class="telad-btn telad-btn-primary telad-btn-lg" data-wdir="next">ادامه: بازبینی سفارش</button>
                                 </div>
                             </div>
-                            <div class="telad-ai-variants-list" id="ai-variants-list"></div>
 
-                            <details class="telad-advanced">
-                                <summary>کانال‌های هدف پیشنهادی — <span id="ai-selected-channels-count">۰ کانال منتخب</span></summary>
-                                <div class="telad-ai-channels-list" id="ai-channels-list"></div>
-                            </details>
-
-                            <div class="telad-ai-bottom-bar">
-                                <div class="telad-ai-bottom-stats">
-                                    <span>بودجه: <strong id="ai-summary-budget">۰ تومان</strong></span>
-                                    <span>تخمین نمایش: <strong id="ai-summary-views">۰</strong></span>
-                                    <span>کانال‌ها: <strong id="ai-summary-ch-count">۰</strong></span>
+                            <!-- Step 4: review & pay -->
+                            <div class="telad-card telad-step telad-wizard-panel" data-wstep="4">
+                                <div class="telad-step-head">
+                                    <span class="telad-step-ico">🧾</span>
+                                    <div>
+                                        <h3>بازبینی و پرداخت</h3>
+                                        <p>پیش از پرداخت، خلاصه‌ی سفارش را بررسی کنید</p>
+                                    </div>
                                 </div>
-                                <button type="button" class="telad-btn telad-btn-primary telad-btn-lg" id="btn-submit-ai-campaign">پرداخت و ارسال خودکار</button>
+                                <div class="telad-review-list">
+                                    <div class="telad-review-row"><span>مقصد تبلیغ</span><strong id="ai-review-handle" dir="auto">—</strong></div>
+                                    <div class="telad-review-row"><span>جایگاه نمایش</span><strong id="ai-review-placement">—</strong></div>
+                                    <div class="telad-review-row"><span>سرعت نمایش</span><strong id="ai-review-speed">—</strong></div>
+                                    <div class="telad-review-row"><span>بودجه کمپین</span><strong id="ai-review-budget">—</strong></div>
+                                    <div class="telad-review-row"><span>تخمین نمایش</span><strong id="ai-review-views">—</strong></div>
+                                    <div class="telad-review-row"><span>کانال‌های هدف</span><strong id="ai-review-channels">—</strong></div>
+                                    <div class="telad-review-row telad-review-text"><span>متن تبلیغ</span><p id="ai-review-text">—</p></div>
+                                </div>
+                                <div class="telad-wizard-nav">
+                                    <button type="button" class="telad-btn telad-btn-outline telad-btn-lg" data-wdir="prev">بازگشت</button>
+                                    <span class="telad-wizard-counter">مرحله ۴ از ۴</span>
+                                    <button type="button" class="telad-btn telad-btn-primary telad-btn-lg telad-btn-pay" id="btn-submit-ai-campaign">
+                                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:18px;height:18px;vertical-align:-3px;margin-left:6px;"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M16 12h4"/></svg>
+                                        پرداخت و ارسال خودکار
+                                    </button>
+                                </div>
                             </div>
                         </div>
                     </div>
@@ -419,34 +482,6 @@ $max_upload  = size_format( wp_max_upload_size() );
                             <div class="telad-step-head">
                                 <span class="telad-step-num">۳</span>
                                 <div>
-                                    <h3>تصویر یا ویدیو <small>(اختیاری)</small></h3>
-                                    <p>حداکثر حجم آپلود سرور: <?php echo esc_html( telad_fa_digits( $max_upload ) ); ?></p>
-                                </div>
-                            </div>
-                            <div class="telad-seg telad-seg-sm" id="media-kind-seg">
-                                <button type="button" class="is-active" data-kind="photo">تصویر</button>
-                                <button type="button" data-kind="video">ویدیو</button>
-                                <button type="button" data-kind="website_photo">لوگوی سایت</button>
-                            </div>
-                            <div class="telad-upload-zone telad-upload-compact" id="media-dropzone" tabindex="0" role="button">
-                                <input type="file" id="media-file-input" hidden accept="image/jpeg,image/png,video/mp4">
-                                <div class="telad-upload-inner" id="media-upload-inner">
-                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" class="telad-upload-ico"><path d="M12 16V4M6 10l6-6 6 6"/><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg>
-                                    <div class="telad-upload-text">
-                                        <strong>انتخاب فایل</strong>
-                                        <span id="media-hint">JPEG/PNG تا ۵MB یا MP4 تا ۲۰MB</span>
-                                    </div>
-                                </div>
-                                <div class="telad-upload-preview" id="media-preview" style="display:none;"></div>
-                            </div>
-                            <div class="telad-upload-progress" id="media-progress" style="display:none;"><div class="telad-upload-progress-fill" id="media-progress-fill"></div></div>
-                            <div class="telad-upload-status" id="media-status"></div>
-                        </div>
-
-                        <div class="telad-card telad-step">
-                            <div class="telad-step-head">
-                                <span class="telad-step-num">۴</span>
-                                <div>
                                     <h3>هدف‌گیری مخاطب</h3>
                                     <p>تبلیغ در چه کانال‌ها، ربات‌ها یا برای چه کاربرانی نمایش داده شود؟</p>
                                 </div>
@@ -456,7 +491,7 @@ $max_upload  = size_format( wp_max_upload_size() );
 
                         <div class="telad-card telad-step">
                             <div class="telad-step-head">
-                                <span class="telad-step-num">۵</span>
+                                <span class="telad-step-num">۴</span>
                                 <div>
                                     <h3>سرعت نمایش و بودجه</h3>
                                     <p>اولویت مزایده و مبلغ کمپین</p>
@@ -901,6 +936,17 @@ $max_upload  = size_format( wp_max_upload_size() );
                 <div class="telad-page-heading">
                     <h1>تنظیمات حساب کاربری</h1>
                     <p class="telad-page-sub">مدیریت اطلاعات فاکتور و اعلان‌های خودکار تلگرام</p>
+                </div>
+            </div>
+
+            <div class="telad-card telad-tg-link-card" id="tg-link-card">
+                <div class="telad-tg-link-ico">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m21.7 2.3-9.9 19.6a.5.5 0 0 1-.9 0l-2.6-8.1-8.1-2.6a.5.5 0 0 1 0-.9L19.8.4a1.4 1.4 0 0 1 1.9 1.9Z"/><path d="m9 12 4-4"/></svg>
+                </div>
+                <div class="telad-tg-link-body">
+                    <h3>ربات رسمی تلگرام تلاد</h3>
+                    <p id="tg-link-text">در حال بررسی وضعیت اتصال...</p>
+                    <div class="telad-tg-link-actions" id="tg-link-actions"></div>
                 </div>
             </div>
 
